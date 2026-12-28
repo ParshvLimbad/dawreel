@@ -33,6 +33,14 @@ async function openStream() {
   if (stream || starting) return;
   starting = true;
   try {
+    if (daw.native) { // Tauri: Rust records, the page only shows the picture and level it sends
+      const info = await daw.native.open();
+      stream = { getVideoTracks: () => [{ getSettings: () => info }], getAudioTracks: () => [info], getTracks: () => [] };
+      monitor = { ac: { close: () => daw.native.close() }, lastSound: 0 };
+      $('rec').disabled = false;
+      startReplay();
+      return;
+    }
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: FPS, max: FPS } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 },
@@ -66,13 +74,20 @@ function closeStream() {
 }
 
 function drawLive() {
-  if (!stream || !region || !feed.videoWidth) return;
-  const c = cropFor(feed.videoWidth, feed.videoHeight, region);
-  $('live').getContext('2d').drawImage(feed, c.left, c.top, c.width, c.height, 0, 0, 270, 480);
-  monitor.an.getFloatTimeDomainData(monitor.buf);
-  let peak = 0;
-  for (const v of monitor.buf) peak = Math.max(peak, Math.abs(v));
-  const db = 20 * Math.log10(peak + 1e-6);
+  if (!stream || !region) return;
+  let db;
+  if (daw.native) {
+    db = daw.native.paint($('live'));
+    if (daw.native.error) { rec = null; closeStream(); hear(`Screen capture ended: ${daw.native.error} Press Record to restart it.`, 'bad'); return; }
+  } else {
+    if (!feed.videoWidth) return;
+    const c = cropFor(feed.videoWidth, feed.videoHeight, region);
+    $('live').getContext('2d').drawImage(feed, c.left, c.top, c.width, c.height, 0, 0, 270, 480);
+    monitor.an.getFloatTimeDomainData(monitor.buf);
+    let peak = 0;
+    for (const v of monitor.buf) peak = Math.max(peak, Math.abs(v));
+    db = 20 * Math.log10(peak + 1e-6);
+  }
   $('level').style.height = `${clamp((db + 50) * 2, 0, 100)}%`;
   if (db > -60) monitor.lastSound = performance.now();
   if (monitor.lastSound && performance.now() - monitor.lastSound < 2000) hear('Hearing your DAW', 'ok');
@@ -97,13 +112,13 @@ function stopReplay() {
   for (const j of r.jobs) j.output.cancel().catch(() => {});
 }
 async function replayJob(r) {
-  const job = await record(stream.getVideoTracks()[0], stream.getAudioTracks()[0], region, feed.videoWidth, feed.videoHeight, $('follow').checked);
+  const job = await capture();
   if (replay !== r) return job.output.cancel().catch(() => {});
   r.jobs.push(job);
 }
 async function startReplay() {
   stopReplay();
-  if (!$('replayOn').checked || !stream || rec || !feed.videoWidth) return;
+  if (!$('replayOn').checked || !stream || rec || (!daw.native && !feed.videoWidth)) return;
   const r = (replay = { jobs: [], timer: 0 });
   const fail = (e) => { if (replay === r) { stopReplay(); hear(`Instant replay stopped: ${e.message}`, 'bad'); } };
   try { await replayJob(r); } catch (e) { return fail(e); }
@@ -121,6 +136,9 @@ async function saveReplay() {
   stopReplay();
   await saveTake(job, REPLAY);
 }
+
+const capture = () => (daw.native ? daw.native.record($('follow').checked, region)
+  : record(stream.getVideoTracks()[0], stream.getAudioTracks()[0], region, feed.videoWidth, feed.videoHeight, $('follow').checked));
 
 async function record(videoTrack, audioTrack, r, width, height, wide = false) {
   const strip = wide ? { x: r.x, w: r.w } : null;
@@ -149,7 +167,7 @@ async function startRecording() {
       await daw.call('recording', n);
       await new Promise((ok) => setTimeout(ok, 1000));
     }
-    rec = await record(stream.getVideoTracks()[0], stream.getAudioTracks()[0], region, feed.videoWidth, feed.videoHeight, $('follow').checked);
+    rec = await capture();
     document.body.classList.add('rec');
     $('rec').classList.add('on');
     $('display').disabled = true;
@@ -272,11 +290,11 @@ function applySound() {
 const outLength = (e) => (e.end - e.start) / e.speed;
 
 async function openEditor(id) {
-  const { project, clip } = await daw.call('reel-open', id);
+  const { project, clip, sound } = await daw.call('reel-open', id);
   const bytes = clip.buffer.slice(clip.byteOffset, clip.byteOffset + clip.byteLength);
   const blob = new Blob([bytes], { type: 'video/mp4' });
   const url = URL.createObjectURL(blob);
-  const [{ buffer, audio }, video] = await Promise.all([decodeAudio(bytes), loadVideo(url, false)]);
+  const [{ buffer, audio }, video] = await Promise.all([decodeAudio(sound ? sound.buffer : bytes), loadVideo(url, false)]);
   closeStream();
   const edit = { ...freshEdit(project.duration), ...project.edit };
   if (edit.bg === 'own') edit.bg = 'screen'; // the user's own file is not stored with the project
