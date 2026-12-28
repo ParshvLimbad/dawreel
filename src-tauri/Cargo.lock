@@ -613,8 +613,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "dawreel-lite"
-version = "0.1.0"
+name = "dawreel"
+version = "2.0.0"
 dependencies = [
  "serde_json",
  "tauri",

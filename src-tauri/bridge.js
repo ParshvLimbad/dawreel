@@ -1,4 +1,4 @@
-// Gives the shared page the same `daw` object the Electron preload does, backed by Rust.
+// Gives the shared page its `daw` object: every call goes to Rust.
 (() => {
   const { invoke } = window.__TAURI_INTERNALS__;
   const listeners = {}, takes = new WeakMap();

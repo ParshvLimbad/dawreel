@@ -1,5 +1,5 @@
 import {
-  Output, Mp4OutputFormat, BufferTarget, MediaStreamVideoTrackSource, MediaStreamAudioTrackSource,
+  Output, Mp4OutputFormat, BufferTarget,
   CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, CanvasSink,
 } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
 import { drawFrame, FORMATS, LOOKS, STYLES, MOVES, VIZ } from './draw.js';
@@ -8,7 +8,6 @@ import { analyse, loudest, soundChain, renderSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_SECONDS = 180;
-const FPS = 60;
 const REPLAY = 30;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const fine = (s) => `${Math.floor(s / 60)}:${(Math.floor((s % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`;
@@ -17,80 +16,46 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 
 /* ================= capture ================= */
 
-let stream = null, monitor = null, region = null, rec = null, busy = false, starting = false;
-const feed = document.createElement('video');
-feed.muted = true;
-
-const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
-function cropFor(width, height, r) {
-  const w = Math.min(even(r.w * width), even(width)), h = Math.min(even(r.h * height), even(height));
-  return { left: clamp(even(r.x * width) - (r.x * width < 2 ? 2 : 0), 0, width - w), top: clamp(even(r.y * height) - (r.y * height < 2 ? 2 : 0), 0, height - h), width: w, height: h };
-}
+let live = false, lastSound = 0, region = null, rec = null, busy = false, starting = false;
 
 function hear(text, cls = '') { $('hear').textContent = text; $('hear').className = cls; }
 
 async function openStream() {
-  if (stream || starting) return;
+  if (live || starting) return;
   starting = true;
   try {
-    if (daw.native) { // Tauri: Rust records, the page only shows the picture and level it sends
-      const info = await daw.native.open();
-      stream = { getVideoTracks: () => [{ getSettings: () => info }], getAudioTracks: () => [info], getTracks: () => [] };
-      monitor = { ac: { close: () => daw.native.close() }, lastSound: 0 };
-      $('rec').disabled = false;
-      startReplay();
-      return;
-    }
-    const s = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: FPS, max: FPS } },
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 },
-    });
-    if (!s.getAudioTracks().length) { s.getTracks().forEach((t) => t.stop()); throw new Error('Windows gave no system audio.'); }
-    stream = s;
-    for (const t of s.getTracks()) t.onended = () => { if (stream === s) { if (rec) stopRecording(); closeStream(); hear('Screen capture ended. Press Record to restart it.', 'bad'); $('rec').disabled = false; } };
-    feed.srcObject = s;
-    await feed.play();
-    const ac = new AudioContext(), an = ac.createAnalyser();
-    an.fftSize = 2048;
-    ac.createMediaStreamSource(new MediaStream(s.getAudioTracks())).connect(an);
-    monitor = { ac, an, buf: new Float32Array(an.fftSize), lastSound: 0 };
-    $('rec').disabled = false;
+    const info = await daw.native.open();
+    live = true;
+    lastSound = 0;
     startReplay();
-  } catch (e) {
-    hear(`Can't capture: ${e.message}`, 'bad');
+    return info;
+  } catch (e) { hear(`Can't capture: ${e.message ?? e}`, 'bad'); } finally {
+    starting = false;
     $('rec').disabled = false; // pressing Record retries
-  } finally { starting = false; }
+  }
 }
 window.__startCapture = openStream;
 
 function closeStream() {
   stopReplay();
-  const s = stream;
-  stream = null;
-  s?.getTracks().forEach((t) => t.stop());
-  feed.srcObject = null;
-  monitor?.ac.close();
-  monitor = null;
+  if (live) daw.native.close();
+  live = false;
 }
 
 function drawLive() {
-  if (!stream || !region) return;
-  let db;
-  if (daw.native) {
-    db = daw.native.paint($('live'));
-    if (daw.native.error) { rec = null; closeStream(); hear(`Screen capture ended: ${daw.native.error} Press Record to restart it.`, 'bad'); return; }
-  } else {
-    if (!feed.videoWidth) return;
-    const c = cropFor(feed.videoWidth, feed.videoHeight, region);
-    $('live').getContext('2d').drawImage(feed, c.left, c.top, c.width, c.height, 0, 0, 270, 480);
-    monitor.an.getFloatTimeDomainData(monitor.buf);
-    let peak = 0;
-    for (const v of monitor.buf) peak = Math.max(peak, Math.abs(v));
-    db = 20 * Math.log10(peak + 1e-6);
+  if (!live) return;
+  const db = daw.native.paint($('live'));
+  if (daw.native.error) {
+    rec = null;
+    closeStream();
+    document.body.classList.remove('rec'); $('rec').classList.remove('on'); $('rec').textContent = 'Record'; $('display').disabled = false;
+    daw.call('recording', false);
+    hear(`Screen capture ended: ${daw.native.error} Press Record to restart it.`, 'bad');
+    return;
   }
   $('level').style.height = `${clamp((db + 50) * 2, 0, 100)}%`;
-  if (db > -60) monitor.lastSound = performance.now();
-  if (monitor.lastSound && performance.now() - monitor.lastSound < 2000) hear('Hearing your DAW', 'ok');
+  if (db > -60) lastSound = performance.now();
+  if (lastSound && performance.now() - lastSound < 2000) hear('Hearing your DAW', 'ok');
   else hear('No sound yet. Press play in your DAW.');
   if (rec) {
     const s = (performance.now() - rec.at) / 1000;
@@ -118,7 +83,7 @@ async function replayJob(r) {
 }
 async function startReplay() {
   stopReplay();
-  if (!$('replayOn').checked || !stream || rec || (!daw.native && !feed.videoWidth)) return;
+  if (!$('replayOn').checked || !live || rec) return;
   const r = (replay = { jobs: [], timer: 0 });
   const fail = (e) => { if (replay === r) { stopReplay(); hear(`Instant replay stopped: ${e.message}`, 'bad'); } };
   try { await replayJob(r); } catch (e) { return fail(e); }
@@ -137,28 +102,11 @@ async function saveReplay() {
   await saveTake(job, REPLAY);
 }
 
-const capture = () => (daw.native ? daw.native.record($('follow').checked, region)
-  : record(stream.getVideoTracks()[0], stream.getAudioTracks()[0], region, feed.videoWidth, feed.videoHeight, $('follow').checked));
-
-async function record(videoTrack, audioTrack, r, width, height, wide = false) {
-  const strip = wide ? { x: r.x, w: r.w } : null;
-  if (wide) r = { ...r, x: 0, w: 1 };
-  const crop = cropFor(width, height, r);
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-  const v = new MediaStreamVideoTrackSource(videoTrack, { codec: 'avc', bitrate: wide ? 28e6 : 16e6, keyFrameInterval: 1, transform: { crop } }, { frameRate: FPS });
-  const a = new MediaStreamAudioTrackSource(audioTrack, { codec: 'aac', bitrate: 192e3 });
-  output.addVideoTrack(v, { frameRate: FPS });
-  output.addAudioTrack(a);
-  const job = { output, strip, at: performance.now(), error: null };
-  for (const src of [v, a]) src.errorPromise.catch((e) => { job.error ??= e; if (rec === job) stopRecording(); });
-  await output.start();
-  job.at = performance.now();
-  return job;
-}
+const capture = () => daw.native.record($('follow').checked, region);
 
 async function startRecording() {
   if (rec || busy) return;
-  if (!stream) { await daw.call('start-capture'); if (!stream) return; }
+  if (!live) { await daw.call('start-capture'); if (!live) return; }
   busy = true;
   stopReplay();
   try {
@@ -667,5 +615,5 @@ async function init() {
   await daw.call('start-capture');
 }
 
-if (location.search.includes('selftest')) import('./selftest.js').then((m) => m.run({ record, renderReel, decodeAudio, inputFor, openStream: () => daw.call('start-capture'), getStream: () => stream, freshEdit, trackPlayhead, pickSound: analyse, loudest }));
+if (location.search.includes('selftest')) import('./selftest.js').then((m) => m.run({ renderReel, decodeAudio, inputFor, openStream, closeStream, freshEdit, trackPlayhead, pickSound: analyse, loudest }));
 else init();

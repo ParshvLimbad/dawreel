@@ -1,36 +1,16 @@
 {
   "name": "dawreel",
-  "productName": "DawReel",
-  "version": "1.0.1",
+  "version": "2.0.0",
+  "private": true,
   "description": "Record a vertical slice of your DAW with its audio and turn it into a 9:16 reel. Free, local, open source.",
-  "main": "src/main.js",
   "license": "MIT",
   "author": "ParshvLimbad",
   "scripts": {
-    "start": "electron .",
-    "test": "electron . --selftest",
-    "dist": "electron-builder --win"
-  },
-  "build": {
-    "appId": "io.github.parshvlimbad.dawreel",
-    "files": [
-      "src/**/*",
-      "node_modules/mediabunny/dist/bundles/mediabunny.min.mjs",
-      "node_modules/mediabunny/LICENSE",
-      "node_modules/mediabunny/package.json"
-    ],
-    "win": {
-      "target": [
-        "portable"
-      ],
-      "artifactName": "DawReel-${version}.${ext}"
-    }
+    "start": "cargo run --manifest-path src-tauri/Cargo.toml",
+    "test": "cargo run --release --manifest-path src-tauri/Cargo.toml -- --selftest --data=selftest-output",
+    "dist": "cargo build --release --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "mediabunny": "^1.66.8"
-  },
-  "devDependencies": {
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0"
   }
 }

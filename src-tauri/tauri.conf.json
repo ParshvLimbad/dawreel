@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DawReel Lite",
-  "version": "0.1.0",
-  "identifier": "io.github.parshvlimbad.dawreel.lite",
+  "productName": "DawReel",
+  "version": "2.0.0",
+  "identifier": "io.github.parshvlimbad.dawreel",
   "build": { "frontendDist": "web" },
   "app": { "windows": [], "security": { "csp": null } },
   "bundle": { "active": false, "icon": ["icons/icon.ico"] }

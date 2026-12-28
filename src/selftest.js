@@ -1,9 +1,33 @@
-// npm test: records a generated flash+beep signal, exports it, and measures the results.
+// npm test: checks the analysis, makes a real screen recording, then exports a generated flash+beep clip with every feature.
 import { FORMATS, LOOKS, MOVES } from './draw.js';
 import { LINE_FPS } from './follow.js';
-import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, CanvasSink, canEncodeVideo, canEncodeAudio } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
+import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, CanvasSink, canEncodeVideo, canEncodeAudio } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A 4.2 s test clip, 404x720: the picture flashes white exactly while a beep sounds, every 0.8 s from 0.5 s.
+async function makeClip() {
+  const lit = (t) => t >= 0.5 && (t - 0.5) % 0.8 < 0.15, rate = 48000;
+  const c = new OffscreenCanvas(404, 720), x = c.getContext('2d');
+  const out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const v = new CanvasSource(c, { codec: 'avc', bitrate: 16e6, keyFrameInterval: 1 }), a = new AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
+  out.addVideoTrack(v, { frameRate: 60 });
+  out.addAudioTrack(a);
+  await out.start();
+  const sound = new AudioBuffer({ length: rate * 4.2, numberOfChannels: 2, sampleRate: rate });
+  for (const ch of [0, 1]) sound.getChannelData(ch).forEach((_, i, d) => { if (lit(i / rate)) d[i] = 0.5 * Math.sin((2 * Math.PI * 880 * i) / rate); });
+  const heard = a.add(sound).then(() => a.close());
+  for (let i = 0; i < 252; i++) {
+    const t = i / 60;
+    x.fillStyle = lit(t + 1e-6) ? '#fff' : '#223'; x.fillRect(0, 0, 404, 720);
+    x.fillStyle = '#4c4'; x.fillRect((t * 200) % 400, 500, 30, 100);
+    await v.add(t, 1 / 60);
+  }
+  v.close();
+  await heard;
+  await out.finalize();
+  return out.target.buffer;
+}
 
 async function onsets(bytes, { inputFor, decodeAudio }, region) {
   const track = await inputFor(bytes).getPrimaryVideoTrack();
@@ -83,39 +107,25 @@ export async function run(api) {
     check('H.264 encoder', await canEncodeVideo('avc', { width: 1080, height: 1920, bitrate: 12e6 }));
     check('AAC encoder', await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 }));
 
-    // Real screen + system audio can be opened.
-    await api.openStream();
-    const s = api.getStream();
-    check('screen and system audio stream', s && s.getVideoTracks().length && s.getAudioTracks().length, s && s.getVideoTracks()[0].getSettings());
-    s?.getTracks().forEach((t) => t.stop());
+    // A real recording of the screen and system sound: size, length, frame rate and the uncompressed sound.
+    const info = await api.openStream();
+    check('screen and system sound open', info, info);
+    const take = await window.daw.native.record(false, {});
+    await wait(2000);
+    await take.output.finalize();
+    api.closeStream();
+    const real = await onsets(take.output.target.buffer, api, [0.4, 0.4]);
+    const { clip: mp4, sound } = await window.daw.call('reel-open', await window.daw.call('reel-create', take.output.target.buffer, { duration: real.duration }));
+    const wav = new DataView(sound.buffer), seconds = wav.getUint32(40, true) / wav.getUint32(28, true);
+    check('native recording is 9:16 at 60 fps', Math.abs(real.width / real.height - 9 / 16) < 0.01 && Math.abs(real.frames / 60 - real.duration) < 0.08 && Math.abs(real.duration - 2) < 0.5, { ...real, bytes: mp4.length });
+    check('native sound is 32-bit float and as long as the picture', wav.getUint16(20, true) === 3 && wav.getUint16(34, true) === 32 && Math.abs(seconds - real.duration) < 0.05, { seconds, rate: wav.getUint32(24, true) });
 
-    // Synthetic 1280x720 screen: the left third flashes; recording crops to a 9:16 slice of it.
-    const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }), x = c.getContext('2d');
-    document.body.append(c);
-    const ac = new AudioContext({ sampleRate: 48000 }), dest = ac.createMediaStreamDestination();
-    await ac.resume();
-    const t0 = ac.currentTime + 0.5;
-    for (let i = 0; i < 5; i++) {
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = 880; g.gain.value = 0.5; o.connect(g).connect(dest); o.start(t0 + i * 0.8); o.stop(t0 + i * 0.8 + 0.15);
-    }
-    const timer = setInterval(() => {
-      const t = ac.currentTime - t0, on = t >= 0 && t % 0.8 < 0.15;
-      x.fillStyle = on ? '#fff' : '#223'; x.fillRect(0, 0, 640, 720);
-      x.fillStyle = '#c22'; x.fillRect(640, 0, 640, 720);
-      x.fillStyle = '#4c4'; x.fillRect((t * 200) % 400, 500, 30, 100);
-    }, 8);
-    const region = { x: 0.05, y: 0, w: 405 / 1280, h: 1 };
-    const job = await api.record(c.captureStream(60).getVideoTracks()[0], dest.stream.getAudioTracks()[0], region, 1280, 720);
-    await wait(4200);
-    await job.output.finalize();
-    clearInterval(timer);
-    const clip = job.output.target.buffer;
+    const clip = await makeClip();
     const r = await onsets(clip, api, [0.45, 0.1]);
-    check('recording size is the 9:16 crop', r.width === 404 && r.height === 720, `${r.width}x${r.height}`);
-    check('recording length', Math.abs(r.duration - 4.2) < 0.4, r.duration);
-    check('recording frame rate', r.frames / r.duration > 50, r.frames / r.duration);
-    check('recording sync under 60 ms', worstOffset(r) < 60, { ms: worstOffset(r), beeps: r.beeps.length, flashes: r.flashes, at: r.beeps });
+    check('test clip size', r.width === 404 && r.height === 720, `${r.width}x${r.height}`);
+    check('test clip length', Math.abs(r.duration - 4.2) < 0.4, r.duration);
+    check('test clip frame rate', r.frames / r.duration > 50, r.frames / r.duration);
+    check('test clip sync under 40 ms', worstOffset(r) < 40, { ms: worstOffset(r), beeps: r.beeps.length, flashes: r.flashes, at: r.beeps });
 
     const { buffer, audio } = await api.decodeAudio(clip);
     const blob = new Blob([clip]);
@@ -141,7 +151,7 @@ export async function run(api) {
       const o = await onsets(bytes, api, [0.45, 0.1]), want = (edit.end - edit.start) / edit.speed, [w, h] = FORMATS[edit.format];
       const id = await window.daw.call('reel-create', clip, { duration: r.duration, thumb: '' });
       const file = await window.daw.call('reel-export', id, bytes);
-      check(`export ${name}`, o.width === w && o.height === h && Math.abs(o.duration - want) < 0.1 && Math.abs(o.frames - want * edit.fps) <= 1 && (free.includes(name) || worstOffset(o) < 60),
+      check(`export ${name}`, o.width === w && o.height === h && Math.abs(o.duration - want) < 0.1 && Math.abs(o.frames - want * edit.fps) <= 1 && (free.includes(name) || worstOffset(o) < 40),
         { ms: Math.round(worstOffset(o)), frames: o.frames, duration: o.duration, speed: `${(want / ((performance.now() - began) / 1000)).toFixed(2)}x`, file });
     } };
     await Promise.all([worker(), worker(), worker()]);

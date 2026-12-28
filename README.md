@@ -82,20 +82,21 @@ Every take is kept, so you can reopen and re-export it later.
 - Follow playhead can only scroll through what is visible on your screen, so zoom your playlist until the part you want fits.
 - A take can be up to 3 minutes long.
 - DawReel's own windows are hidden from screen capture. Start it with `--visible` if you want to film DawReel itself.
+- It needs the WebView2 runtime. Windows 11 has it; on Windows 10 you may have to [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 - The exe is not code signed, so Windows SmartScreen may warn on first start.
 
-## Run from source
+## Build it yourself
 
-Needs Node.js 22 or newer.
+Needs [Rust](https://rustup.rs), Node.js 22 or newer, and the Visual Studio C++ build tools.
 
 ```
 npm install
 npm start
-npm test        # records a generated signal, exports every feature, checks size, length, sync and BPM
-npm run dist    # builds the portable exe into dist/ (keep the folder path short, Windows limits it)
+npm test        # records the screen, exports every feature, checks size, length, sync and BPM (results: selftest-output/selftest.json)
+npm run dist    # builds src-tauri/target/release/dawreel.exe
 ```
 
-If Electron's download was skipped during install, run `node node_modules/electron/install.js`.
+The page in `src/` does the editing and export. `src-tauri/` is a [Tauri](https://tauri.app) app that records the screen (Windows Graphics Capture) and system sound (WASAPI) in Rust. Each take keeps an uncompressed 32-bit copy of the sound, and exports are made from that.
 
 ## License
 

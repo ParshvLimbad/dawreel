@@ -1,4 +1,4 @@
-// The page is shared with the Electron version: copy it next to the crate so Tauri can embed it.
+// Copies the page next to the crate so Tauri can embed it.
 use std::{fs, path::Path};
 
 fn main() {
@@ -9,6 +9,7 @@ fn main() {
     fs::create_dir_all(web.join("src")).unwrap();
     let lib = "../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs";
     fs::copy(lib, bundles.join("mediabunny.min.mjs")).expect("run `npm install` in the repo first");
+    fs::copy("../node_modules/mediabunny/LICENSE", web.join("node_modules/mediabunny/LICENSE")).unwrap();
     for name in ["app.js", "draw.js", "sound.js", "follow.js", "selftest.js", "index.html", "style.css", "overlay.html", "overlay.js"] {
         fs::copy(format!("../src/{name}"), web.join("src").join(name)).unwrap();
     }

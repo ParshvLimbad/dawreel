@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! DawReel Lite: the same page as the Electron version, with recording, windows and files in Rust.
+//! DawReel: windows, recording and files. The page in ../src does the editing and the export.
 mod capture;
 
 use capture::{Cmd, Engine, Region};
@@ -90,11 +90,11 @@ fn save_settings(st: &App) {
     let ui = st.ui.lock().unwrap();
     let f = ui.frame;
     let _ = std::fs::create_dir_all(&st.data);
-    let _ = std::fs::write(st.data.join("settings.json"), json!({ "frame": [f.x, f.y, f.h], "display": ui.display }).to_string());
+    let _ = std::fs::write(st.data.join("frame.json"), json!({ "frame": [f.x, f.y, f.h], "display": ui.display }).to_string());
 }
 
 fn load_settings(app: &AppHandle, st: &App) -> Res<()> {
-    let v: Value = std::fs::read(st.data.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let v: Value = std::fs::read(st.data.join("frame.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let mut ui = st.ui.lock().unwrap();
     let first = app.primary_monitor().ok().flatten().and_then(|p| screens(app).iter().position(|m| m.position() == p.position())).unwrap_or(0);
     ui.display = v["display"].as_u64().map_or(first, |d| d as usize).min(screens(app).len().max(1) - 1);
@@ -342,7 +342,8 @@ fn main() {
             let h = app.handle().clone();
             let (data, videos) = match flag("--data=") { // tests keep their files away from the user's
                 Some(d) => (PathBuf::from(&d[7..]), PathBuf::from(&d[7..]).join("videos")),
-                None => (app.path().app_data_dir()?, app.path().video_dir()?.join("DawReel")),
+                // The same folder version 1 used, so older recordings show up.
+                None => (app.path().data_dir()?.join("DawReel"), app.path().video_dir()?.join("DawReel")),
             };
             app.manage(App { ui: Default::default(), region: Default::default(), engine: Default::default(), jobs: Default::default(), data, videos, test: test.clone() });
             let st = app.state::<App>();
@@ -353,7 +354,7 @@ fn main() {
                 .decorations(false).resizable(false).always_on_top(true).content_protected(!visible)
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows");
             let url = st.test.as_ref().map_or("src/index.html".into(), |t| format!("src/index.html?{t}"));
-            let main = page("main", &url).title("DawReel Lite").inner_size(PANEL.0, PANEL.1).background_color(tauri::window::Color(16, 19, 15, 255)).build()?;
+            let main = page("main", &url).title("DawReel").inner_size(PANEL.0, PANEL.1).background_color(tauri::window::Color(16, 19, 15, 255)).build()?;
             if let Some(m) = main.primary_monitor()? {
                 let (a, k) = (m.work_area(), m.scale_factor());
                 let size = LogicalSize::new(PANEL.0, PANEL.1).to_physical::<i32>(k);
@@ -371,5 +372,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("DawReel Lite could not start");
+        .expect("DawReel could not start");
 }
