@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>DawReel frame</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font: 600 12px 'Segoe UI', sans-serif; user-select: none; }
+  body { display: flex; flex-direction: column; --c: #d4f94e; }
+  body.rec { --c: #ff4b3e; }
+  body.above { flex-direction: column-reverse; }
+  #frame { flex: 1; box-sizing: border-box; border: 2px solid var(--c); margin: 2px; outline: 1px solid #0008; }
+  #bar { height: 34px; display: flex; justify-content: space-between; align-items: center; padding: 0 6px; }
+  .h { background: #10130f; color: var(--c); border: 1px solid var(--c); border-radius: 6px; padding: 4px 10px; }
+  #move { cursor: move; } #size { cursor: nwse-resize; }
+  .rec .h { cursor: default; } .rec #size { visibility: hidden; }
+</style>
+<div id="frame"></div>
+<div id="bar"><div id="move" class="h">Drag to move</div><div id="size" class="h">Resize</div></div>
+<script src="overlay.js"></script>

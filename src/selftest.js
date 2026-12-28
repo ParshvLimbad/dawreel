@@ -1,0 +1,151 @@
+// npm test: records a generated flash+beep signal, exports it, and measures the results.
+import { FORMATS, LOOKS, MOVES } from './draw.js';
+import { LINE_FPS } from './follow.js';
+import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, CanvasSink, canEncodeVideo, canEncodeAudio } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function onsets(bytes, { inputFor, decodeAudio }, region) {
+  const track = await inputFor(bytes).getPrimaryVideoTrack();
+  const c = new OffscreenCanvas(8, 8), x = c.getContext('2d', { willReadFrequently: true });
+  const flashes = [], times = [];
+  let was = true;
+  for await (const f of new CanvasSink(track, { poolSize: 2 }).canvases()) {
+    const w = f.canvas.width, h = f.canvas.height;
+    x.drawImage(f.canvas, w * region[0], h * region[1], w * 0.1, h * 0.1, 0, 0, 8, 8);
+    const d = x.getImageData(4, 4, 1, 1).data, on = d[0] + d[1] + d[2] > 380;
+    if (on && !was) flashes.push(f.timestamp);
+    was = on; times.push(f.timestamp);
+  }
+  const { audio } = await decodeAudio(bytes), beeps = [];
+  let quiet = 0;
+  audio.samples.forEach((s, i) => { if (Math.abs(s) > 0.1) { if (quiet > audio.rate * 0.2) beeps.push(i / audio.rate); quiet = 0; } else quiet++; });
+  return { flashes, beeps, frames: times.length, width: await track.getDisplayWidth(), height: await track.getDisplayHeight(), duration: await inputFor(bytes).computeDuration() };
+}
+function worstOffset(o) {
+  const ds = o.beeps.map((b) => Math.min(...o.flashes.map((f) => Math.abs(f - b))));
+  return ds.length ? Math.max(...ds) * 1000 : Infinity;
+}
+
+export async function run(api) {
+  const checks = [], check = (name, ok, info) => checks.push({ name, ok: !!ok, info });
+  try {
+    // Tempo and loudest part, on generated drum patterns.
+    for (const bpm of [84, 126, 140, 174]) {
+      const rate = 48000, x = new Float32Array(rate * 16), at = 0.31;
+      for (let b = 0; at + (b * 60) / bpm < 15.8; b++) {
+        const s = Math.round((at + (b * 60) / bpm) * rate), amp = at + (b * 60) / bpm > 8 ? 0.8 : 0.4;
+        for (let i = 0; i < 7000 && s + i < x.length; i++) x[s + i] += amp * Math.exp(-i / 1800) * Math.sin((2 * Math.PI * 60 * i) / rate);
+      }
+      const a = api.pickSound(x, rate), beat = 60 / bpm, off = Math.abs(((a.phase - at + beat * 1.5) % beat) - beat / 2);
+      check(`tempo ${bpm}`, Math.abs(a.bpm - bpm) < 0.3 && off < 0.03, { bpm: a.bpm, offBeatMs: Math.round(off * 1000) });
+      if (bpm === 126) check('loudest part', api.loudest(a.full, 5) > 7.5, api.loudest(a.full, 5));
+    }
+    if (location.search.includes('=tempo')) return;
+
+    // Playhead: starts after 0.5 s, crosses the screen, then the view jumps to a new page at 4 s.
+    {
+      const c = new OffscreenCanvas(1280, 480), x = c.getContext('2d'), out = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
+      const src = new CanvasSource(c, { codec: 'avc', bitrate: 10e6 });
+      out.addVideoTrack(src, { frameRate: 60 });
+      await out.start();
+      const truth = (t) => (t < 0.5 ? 200 : t < 4 ? 200 + (t - 0.5) * 260 : 200 + (t - 4) * 260);
+      for (let i = 0; i < 420; i++) {
+        const t = i / 60, page = t < 4 ? 0 : 1;
+        x.fillStyle = '#34444e'; x.fillRect(0, 0, 1280, 480);
+        for (let k = 0; k < 90; k++) { x.fillStyle = `hsl(${(k * 47 + page * 90) % 360} 45% 45%)`; x.fillRect((k * 173 + page * 61) % 1240, ((k * 7) % 12) * 40 + 4, 60 + (k % 5) * 14, 32); }
+        x.fillStyle = t % 0.5 < 0.25 ? '#fff' : '#333'; x.fillRect(120, 40, 40, 160); // blinking track lights
+        if (t >= 0.5) { x.fillStyle = 'rgba(150,220,60,.25)'; x.fillRect(truth(t) - 8, 0, 8, 480); x.fillStyle = '#a5e83c'; x.fillRect(truth(t), 0, 2, 480); }
+        await src.add(t, 1 / 60);
+      }
+      await out.finalize();
+      const blob = new Blob([out.target.buffer]), track = await api.inputFor(blob).getPrimaryVideoTrack(), began = performance.now();
+      const line = await api.trackPlayhead(track, 7);
+      const errs = line.map((v, i) => Math.abs(v * 1280 - truth(i / LINE_FPS) - 1)).filter((_, i) => Math.abs(i / LINE_FPS - 4) > 0.1 && i / LINE_FPS > 0.6);
+      check('playhead found within 2 px', Math.max(...errs) < 2, { worst: Math.max(...errs), ms: Math.round(performance.now() - began) });
+
+      // In the export the line has to stand still.
+      const buffer = new AudioBuffer({ length: 48000 * 7, numberOfChannels: 2, sampleRate: 48000 }), samples = new Float32Array(48000 * 7);
+      const edit = { ...api.freshEdit(7), start: 1, end: 3.4, brand: '', line, linePos: 0.35, fps: 30 };
+      const reel = await api.renderReel({ blob, buffer, audio: { samples, rate: 48000, ...api.pickSound(samples, 48000) }, edit, strip: { x: 0.1, w: 270 / 1280 } });
+      const p = new OffscreenCanvas(1080, 1), px = p.getContext('2d', { willReadFrequently: true }), seen = [];
+      for await (const f of new CanvasSink(await api.inputFor(new Blob([reel])).getPrimaryVideoTrack()).canvases()) {
+        px.drawImage(f.canvas, 0, 0, 1080, 6, 0, 0, 1080, 1);
+        const d = px.getImageData(0, 0, 1080, 1).data;
+        let s = 0, n = 0;
+        for (let i = 0; i < 1080; i++) if (d[i * 4 + 1] > 190 && d[i * 4 + 2] < 110) { s += i; n++; }
+        if (n) seen.push(s / n);
+      }
+      check('locked playhead stands still in the reel', seen.length > 60 && Math.max(...seen) - Math.min(...seen) < 9 && Math.abs(seen[9] - 378) < 12, { frames: seen.length, from: Math.min(...seen), to: Math.max(...seen) });
+    }
+    if (location.search.includes('=line')) return;
+
+    check('H.264 encoder', await canEncodeVideo('avc', { width: 1080, height: 1920, bitrate: 12e6 }));
+    check('AAC encoder', await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192e3 }));
+
+    // Real screen + system audio can be opened.
+    await api.openStream();
+    const s = api.getStream();
+    check('screen and system audio stream', s && s.getVideoTracks().length && s.getAudioTracks().length, s && s.getVideoTracks()[0].getSettings());
+    s?.getTracks().forEach((t) => t.stop());
+
+    // Synthetic 1280x720 screen: the left third flashes; recording crops to a 9:16 slice of it.
+    const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }), x = c.getContext('2d');
+    document.body.append(c);
+    const ac = new AudioContext({ sampleRate: 48000 }), dest = ac.createMediaStreamDestination();
+    await ac.resume();
+    const t0 = ac.currentTime + 0.5;
+    for (let i = 0; i < 5; i++) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; g.gain.value = 0.5; o.connect(g).connect(dest); o.start(t0 + i * 0.8); o.stop(t0 + i * 0.8 + 0.15);
+    }
+    const timer = setInterval(() => {
+      const t = ac.currentTime - t0, on = t >= 0 && t % 0.8 < 0.15;
+      x.fillStyle = on ? '#fff' : '#223'; x.fillRect(0, 0, 640, 720);
+      x.fillStyle = '#c22'; x.fillRect(640, 0, 640, 720);
+      x.fillStyle = '#4c4'; x.fillRect((t * 200) % 400, 500, 30, 100);
+    }, 8);
+    const region = { x: 0.05, y: 0, w: 405 / 1280, h: 1 };
+    const job = await api.record(c.captureStream(60).getVideoTracks()[0], dest.stream.getAudioTracks()[0], region, 1280, 720);
+    await wait(4200);
+    await job.output.finalize();
+    clearInterval(timer);
+    const clip = job.output.target.buffer;
+    const r = await onsets(clip, api, [0.45, 0.1]);
+    check('recording size is the 9:16 crop', r.width === 404 && r.height === 720, `${r.width}x${r.height}`);
+    check('recording length', Math.abs(r.duration - 4.2) < 0.4, r.duration);
+    check('recording frame rate', r.frames / r.duration > 50, r.frames / r.duration);
+    check('recording sync under 60 ms', worstOffset(r) < 60, { ms: worstOffset(r), beeps: r.beeps.length, flashes: r.flashes, at: r.beeps });
+
+    const { buffer, audio } = await api.decodeAudio(clip);
+    const blob = new Blob([clip]);
+    const base = { ...api.freshEdit(r.duration), start: 0.9, end: 2.5, brand: '' };
+    const text = { text: 'sound on for this one please', style: 'Outline', color: '#ffffff', size: 84, y: 0.6, from: 0, to: null };
+    const art = new OffscreenCanvas(300, 200), ax = art.getContext('2d');
+    ax.fillStyle = '#36c'; ax.fillRect(0, 0, 300, 200); ax.fillStyle = '#fc3'; ax.fillRect(100, 50, 100, 100);
+    const free = ['visual', 'bars', 'scope', 'own', 'Pixel', 'Glitch', 'Neon', 'whole']; // picture moves or changes too much for the flash probe
+    const cases = {
+      plain: {}, text: { texts: [text] }, visual: { bg: 'visual' }, bars: { bg: 'visual', viz: 'Bars' }, scope: { bg: 'visual', viz: 'Scope' }, own: { bg: 'own', start: 0, end: r.duration },
+      slowed: { speed: 0.8, reverb: 0.4 }, sped: { speed: 1.15, fps: 30 }, square: { format: '1:1' }, portrait: { format: '4:5' }, whole: { format: '16:9', fit: 'whole' },
+      extras: { move: 'Zoom', bar: true, wave: true, brand: '@dawreel', normalize: true, texts: MOVES.map((move, i) => ({ ...text, move, size: 50, y: 0.4 + i * 0.1 })) },
+      ...Object.fromEntries(LOOKS.slice(1).map((look) => [look, { look, glow: look === 'Leak' ? 1 : 0 }])),
+    };
+    // A 1.4 s "own video" that is shorter than the reel, so it has to loop.
+    const shortClip = new Blob([await api.renderReel({ blob, buffer, audio, edit: base })]);
+    // Three exports at a time.
+    const queue = Object.entries(cases);
+    const worker = async () => { for (let next; (next = queue.shift());) {
+      const [name, change] = next;
+      const edit = { ...base, ...change }, began = performance.now();
+      const bytes = await api.renderReel({ blob, own: shortClip, buffer, audio, edit, art: name === 'visual' ? art : null });
+      const o = await onsets(bytes, api, [0.45, 0.1]), want = (edit.end - edit.start) / edit.speed, [w, h] = FORMATS[edit.format];
+      const id = await window.daw.call('reel-create', clip, { duration: r.duration, thumb: '' });
+      const file = await window.daw.call('reel-export', id, bytes);
+      check(`export ${name}`, o.width === w && o.height === h && Math.abs(o.duration - want) < 0.1 && Math.abs(o.frames - want * edit.fps) <= 1 && (free.includes(name) || worstOffset(o) < 60),
+        { ms: Math.round(worstOffset(o)), frames: o.frames, duration: o.duration, speed: `${(want / ((performance.now() - began) / 1000)).toFixed(2)}x`, file });
+    } };
+    await Promise.all([worker(), worker(), worker()]);
+  } catch (e) { check('no exception', false, e.stack || String(e)); } finally {
+    window.daw.send('selftest-done', { ok: checks.every((k) => k.ok), checks });
+  }
+}
