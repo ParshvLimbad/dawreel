@@ -297,6 +297,8 @@ async function openEditor(id) {
 
 async function findLine() {
   const mine = ed;
+  if (mine.finding) return;
+  mine.finding = true;
   try {
     const track = await inputFor(ed.blob).getPrimaryVideoTrack();
     const line = await trackPlayhead(track, ed.duration, (p) => { if (ed === mine && !busy) $('status').textContent = `Finding the playhead ${Math.round(p * 100)}%`; });
@@ -307,7 +309,7 @@ async function findLine() {
     if (ed !== mine) return;
     ed.edit.follow = false;
     $('status').textContent = e.message;
-  }
+  } finally { mine.finding = false; }
   renderControls(); changed();
 }
 

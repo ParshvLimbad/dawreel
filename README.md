@@ -2,32 +2,76 @@
 
 Record a vertical slice of your DAW with its sound, then turn it into a 9:16 reel. Windows, free, no account, nothing is uploaded.
 
-![Editor](docs/editor.png)
+![The playhead stays in place while the notes move past it](docs/demo/follow.gif)
 
 ## Use it
 
-Download `DawReel-1.0.0.exe` from [Releases](https://github.com/ParshvLimbad/dawreel/releases/latest). No install needed.
+Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/releases/latest). No install needed.
 
 1. Open your project in your DAW, then start DawReel.
 2. Drag the green frame over the part you want. The DAW stays clickable through it.
 3. Press **Record** or `Ctrl+Shift+F9`, play your beat, press it again to stop.
 4. Trim, add text, pick a look, press **Export reel**. The MP4 lands in `Videos\DawReel`.
 
-Exports are 1080p MP4 (H.264, AAC) at 60 or 30 fps.
-
 ## Features
 
-- **Instant replay:** turn it on and `Ctrl+Shift+F10` saves the last 30 seconds, after the good moment already happened
-- **Follow playhead (optional):** the playhead stays in one place while the notes move past it. Turn it on before recording; you can switch it off per reel in the editor
-- **Countdown:** 3 or 5 seconds, so you can get to the play button
-- **Smart trim:** detects the BPM, snaps cuts to the beat, and finds the loudest 15 or 30 seconds for you
-- **Sound:** slowed, sped up, reverb, volume, fades, and full-level boost for quiet recordings
-- **Picture:** your DAW, a visualizer (Ring, Bars, Scope) with your cover art, or your own video under the beat
-- **Shapes:** 9:16, 4:5, 1:1 and 16:9, cropped to fill or shown whole with a blurred background
-- **Looks:** Film, Mono, VHS, CRT, Leak, Dream, Neon, Pixel, Glitch, plus glow
-- **Motion:** zoom, shake or flash on every kick
-- **Text:** four styles, five animations, start and end times, drag it on the preview
-- **Extras:** progress bar, live waveform, your @handle on every reel, cover image export
+### Record your DAW
+Drag the frame over your playlist and record picture and sound together. An optional 3 or 5 second countdown gives you time to get to the play button.
+
+![Countdown, then recording FL Studio](docs/demo/record.gif)
+
+### Instant replay
+Turn it on and `Ctrl+Shift+F10` saves the last 30 seconds, after the good moment already happened.
+
+![Saving the last 30 seconds](docs/demo/replay.gif)
+
+### Follow playhead (optional)
+The playhead stays in one place while the notes move past it, as shown at the top. Turn it on before recording. You can switch it off per reel and choose where the line sits.
+
+### Smart trim
+Detects the BPM, snaps cuts to the beat, and finds the loudest 15 or 30 seconds for you.
+
+![Snapping to the beat and picking the best part](docs/demo/trim.gif)
+
+### Sound
+Slowed, sped up, reverb, volume, fades, and a full-level boost for quiet recordings.
+
+![Slowed and reverb controls](docs/demo/sound.gif)
+
+### Visualizer
+Ring, Bars or Scope, with your own cover art. You can also put your own video under the beat.
+
+![Three visualizers and cover art](docs/demo/visualizer.gif)
+
+### Looks
+Film, Mono, VHS, CRT, Leak, Dream, Neon, Pixel and Glitch, plus glow.
+
+![Trying every look](docs/demo/looks.gif)
+
+### Move with the beat
+Zoom, shake or flash on every kick.
+
+![Zoom, shake and flash](docs/demo/motion.gif)
+
+### Text
+Four styles, five animation settings, start and end times. Drag it up and down on the preview.
+
+![Adding and dragging animated text](docs/demo/text.gif)
+
+### Shapes
+9:16, 4:5, 1:1 and 16:9, cropped to fill or shown whole with a blurred background.
+
+![Switching between shapes](docs/demo/shapes.gif)
+
+### Extras
+Progress bar, live waveform, accent color, and your @handle on every reel.
+
+![Progress bar, waveform and handle](docs/demo/extras.gif)
+
+### Export
+1080p MP4 (H.264, AAC) at 60 or 30 fps, plus a cover image if you want one.
+
+![Exporting a reel](docs/demo/export.gif)
 
 Every take is kept, so you can reopen and re-export it later.
 
