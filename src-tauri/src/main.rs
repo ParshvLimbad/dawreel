@@ -1,8 +1,9 @@
 #![windows_subsystem = "windows"]
 //! DawReel: windows, recording and files. The page in ../src does the editing and the export.
 mod capture;
+mod share;
 
-use capture::{Cmd, Engine, Region};
+use capture::{Cmd, Engine, Kind, Region};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{mpsc::channel, Arc, Mutex};
@@ -19,14 +20,20 @@ fn text(e: impl std::fmt::Display) -> String { e.to_string() }
 const PANEL: (f64, f64) = (400.0, 760.0);
 const EDITOR: (f64, f64) = (1060.0, 840.0);
 const EDGE: f64 = 6.0; // frame line thickness, always drawn outside the recorded area
-const BAR: f64 = 34.0; // handle strip under the frame
+const BAR: f64 = 38.0; // controls under the frame
+const BAR_WIDTH: f64 = 356.0; // they need this much room, also when the frame is narrower
 
 /// The recorded area in physical pixels, always 9:16.
 #[derive(Clone, Copy, Default)]
 struct Frame { x: i32, y: i32, w: i32, h: i32 }
 
 #[derive(Default)]
-struct Ui { frame: Frame, display: usize, recording: bool, below: bool, drag: Option<(bool, PhysicalPosition<f64>, Frame)>, takes: u64 }
+struct Ui {
+    frame: Frame, display: usize, recording: bool, paused: bool, takes: u64,
+    drag: Option<(bool, PhysicalPosition<f64>, Frame)>,
+    corner: (i32, i32),  // of the frame's window
+    hot: Vec<[f64; 4]>,  // buttons in that window: left, top, right, bottom
+}
 
 struct App {
     ui: Mutex<Ui>,
@@ -35,6 +42,7 @@ struct App {
     jobs: Mutex<std::collections::HashMap<String, u64>>,
     data: PathBuf,
     videos: PathBuf,
+    share: Mutex<Option<share::Share>>,
     test: Option<String>,
 }
 
@@ -71,18 +79,25 @@ fn emit(app: &AppHandle, window: &str, name: &str, v: Value) {
 
 fn place(app: &AppHandle) {
     let st = app.state::<App>();
-    let below = {
+    let layout = {
         let mut ui = st.ui.lock().unwrap();
         let Ok(m) = screen(app, ui.display) else { return };
-        let (e, b, f) = ((EDGE * m.scale_factor()) as i32, (BAR * m.scale_factor()) as i32, ui.frame);
-        ui.below = f.y + f.h + e + b <= m.position().y + m.size().height as i32;
+        let (k, f, p) = (m.scale_factor(), ui.frame, *m.position());
+        let (e, b) = ((EDGE * k) as i32, (BAR * k) as i32);
+        let (right, bottom) = (p.x + m.size().width as i32, p.y + m.size().height as i32);
+        // The controls go under the frame, else above it, else over its lower edge.
+        let side = if f.y + f.h + e + b <= bottom { "below" } else if f.y - e - b >= p.y { "above" } else { "inside" };
+        let width = (f.w + e * 2).max((BAR_WIDTH * k) as i32);
+        let x = (f.x - e - (width - f.w - e * 2) / 2).min(right + e - width).max(p.x - e);
+        let y = f.y - e - if side == "above" { b } else { 0 };
+        ui.corner = (x, y);
         if let Some(w) = app.get_webview_window("overlay") {
-            let _ = w.set_position(PhysicalPosition::new(f.x - e, f.y - e - if ui.below { 0 } else { b }));
-            let _ = w.set_size(PhysicalSize::new((f.w + e * 2) as u32, (f.h + e * 2 + b) as u32));
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+            let _ = w.set_size(PhysicalSize::new(width as u32, (f.h + e * 2 + if side == "inside" { 0 } else { b }) as u32));
         }
-        ui.below
+        json!({ "side": side, "left": (f.x - e - x) as f64 / k, "width": (f.w + e * 2) as f64 / k })
     };
-    emit(app, "overlay", "overlay-layout", json!({ "below": below }));
+    emit(app, "overlay", "overlay-layout", layout);
     if let Ok(r) = fractions(app, &st) { emit(app, "main", "region", r); }
 }
 
@@ -105,7 +120,7 @@ fn load_settings(app: &AppHandle, st: &App) -> Res<()> {
     Ok(())
 }
 
-/// The frame lets clicks through except over its two handles, and follows the mouse while one is held.
+/// The frame lets clicks through except over its controls, and follows the mouse while a handle is held.
 fn follow_mouse(app: AppHandle) {
     let mut hot = false;
     loop {
@@ -123,10 +138,9 @@ fn follow_mouse(app: AppHandle) {
                 ui.frame = clamp(to, &m);
                 moved = true;
             }
-            let (k, f) = (m.scale_factor(), ui.frame);
-            let top = if ui.below { f.y as f64 + f.h as f64 + EDGE * k } else { f.y as f64 - (EDGE + BAR) * k };
-            let (l, r) = (f.x as f64, (f.x + f.w) as f64);
-            ui.drag.is_some() || (c.y >= top && c.y < top + BAR * k && ((c.x >= l && c.x < l + 100.0 * k) || (c.x > r - 66.0 * k && c.x <= r)))
+            let k = m.scale_factor();
+            let (x, y) = ((c.x - ui.corner.0 as f64) / k, (c.y - ui.corner.1 as f64) / k);
+            ui.drag.is_some() || ui.hot.iter().any(|h| x >= h[0] && x < h[2] && y >= h[1] && y < h[3])
         };
         if moved { place(&app); }
         if over != hot { hot = over; let _ = w.set_ignore_cursor_events(!hot); }
@@ -139,9 +153,17 @@ fn reel(st: &App, id: &str) -> Res<PathBuf> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit() || b == b'-') { return Err("Bad reel id".into()); }
     Ok(st.data.join("reels").join(id))
 }
-fn new_reel(st: &App) -> Res<String> {
+fn stamp() -> String {
     let t = unsafe { GetLocalTime() };
-    let base = format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+/// A finished video: a reel's export by its id, or a whole-screen recording by its file name.
+fn finished(st: &App, id: &str) -> Res<PathBuf> {
+    if id.starts_with("screen-") && id.ends_with(".mp4") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') { return Ok(st.videos.join(id)); }
+    project(st, id)?["output"].as_str().map(PathBuf::from).filter(|f| f.exists()).ok_or_else(|| "Export the reel first.".into())
+}
+fn new_reel(st: &App) -> Res<String> {
+    let base = stamp();
     std::fs::create_dir_all(st.data.join("reels")).map_err(text)?;
     for n in 0..1000 {
         let id = if n == 0 { base.clone() } else { format!("{base}-{n}") };
@@ -161,7 +183,7 @@ fn write_project(st: &App, id: &str, p: &Value) -> Res<()> {
 
 #[tauri::command(async)]
 fn read_reel(st: State<App>, id: String, file: String) -> Res<Response> {
-    if !["clip.mp4", "sound.wav"].contains(&file.as_str()) { return Err("Bad file".into()); }
+    if !["clip.mp4", "sound.wav", "voice.wav"].contains(&file.as_str()) { return Err("Bad file".into()); }
     Ok(Response::new(std::fs::read(reel(&st, &id)?.join(file)).map_err(text)?))
 }
 
@@ -171,7 +193,7 @@ fn save_file(st: State<App>, request: tauri::ipc::Request) -> Res<String> {
     let head = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let (name, id) = (head("name"), head("id"));
     let folder = reel(&st, &id)?;
-    let ext = match name.as_str() { "clip.mp4" => { std::fs::write(folder.join(name), bytes).map_err(text)?; return Ok(id); } "reel" => "mp4", "cover" => "png", _ => return Err("Bad file".into()) };
+    let ext = match name.as_str() { "clip.mp4" | "sound.wav" | "voice.wav" => { std::fs::write(folder.join(name), bytes).map_err(text)?; return Ok(id); } "reel" => "mp4", "cover" => "png", _ => return Err("Bad file".into()) };
     std::fs::create_dir_all(&st.videos).map_err(text)?;
     let mut file = st.videos.join(format!("{name}-{id}.{ext}"));
     let mut n = 2;
@@ -181,21 +203,30 @@ fn save_file(st: State<App>, request: tauri::ipc::Request) -> Res<String> {
     Ok(file.display().to_string())
 }
 
-/// 4 bytes of sound level, then the frame area as RGBA.
+/// Sound level, microphone level and picture size, 4 bytes each. The picture follows only when it has changed.
 #[tauri::command(async)]
-fn live(st: State<App>) -> Res<Response> {
+fn live(app: AppHandle, st: State<App>) -> Res<Response> {
+    let seen = !panel(&app)?.is_minimized().unwrap_or(false);
     let engine = st.engine.lock().unwrap();
     let Some(e) = engine.as_ref() else { return Ok(Response::new(vec![])) };
     let mut l = e.live.lock().unwrap();
     if let Some(why) = &l.ended { return Err(why.clone()); }
-    l.wanted = true;
-    if l.pixels.is_empty() { return Ok(Response::new(vec![])); }
-    let mut out = (20.0 * (l.peak + 1e-6).log10()).to_le_bytes().to_vec();
-    out.extend_from_slice(&l.pixels);
+    l.wanted = seen;
+    let mut out = vec![];
+    for v in [l.peak, l.mic] { out.extend((20.0 * (v + 1e-6).log10()).to_le_bytes()); }
+    for v in [l.size.0, l.size.1] { out.extend(v.to_le_bytes()); }
+    out.append(&mut l.pixels);
     Ok(Response::new(out))
 }
 
 /* ---------- everything else the page asks for ---------- */
+
+/// Sends the recorder a request and waits for its answer.
+fn ask<T>(st: &App, make: impl FnOnce(std::sync::mpsc::Sender<Res<T>>) -> Cmd) -> Res<T> {
+    let (reply, answer) = channel();
+    st.engine.lock().unwrap().as_ref().ok_or("The capture is not running.")?.tx.send(make(reply)).map_err(text)?;
+    answer.recv().map_err(|_| "The capture stopped.".to_string())?
+}
 
 fn panel(app: &AppHandle) -> Res<WebviewWindow> { app.get_webview_window("main").ok_or_else(|| "No window".into()) }
 
@@ -212,30 +243,31 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
             let i = st.ui.lock().unwrap().display;
             let p = *screen(&app, i)?.position();
             let monitor = unsafe { MonitorFromPoint(POINT { x: p.x + 1, y: p.y + 1 }, MONITOR_DEFAULTTONEAREST) };
-            let e = Engine::open(monitor.0 as isize, st.region.clone())?;
+            let e = Engine::open(monitor.0 as isize, st.region.clone(), arg["mic"].as_str().map(str::to_string), arg["full"] == json!(true))?;
             let info = e.live.lock().unwrap().info.clone();
             *engine = Some(e);
             Ok(json!(info))
         }
         "cap-close" => { *st.engine.lock().unwrap() = None; ok }
+        "microphones" => Ok(capture::microphones().into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect()),
         "rec-start" => {
-            let id = new_reel(&st)?;
+            let kind = match id.as_str() { "wide" => Kind::Wide, "full" => Kind::Full, _ => Kind::Slice };
+            let (id, place) = if kind == Kind::Full { let f = format!("screen-{}.mp4", stamp()); (f.clone(), st.videos.join(f)) } else { let id = new_reel(&st)?; let r = reel(&st, &id)?; (id, r) };
             let n = { let mut ui = st.ui.lock().unwrap(); ui.takes += 1; ui.takes };
-            let (reply, answer) = channel();
-            {
-                let engine = st.engine.lock().unwrap();
-                let e = engine.as_ref().ok_or("The capture is not running.")?;
-                e.tx.send(Cmd::Start { id: n, dir: reel(&st, &id)?, wide: arg.as_bool().unwrap_or(false), reply }).map_err(text)?;
-            }
-            if let Err(e) = answer.recv().map_err(text)? { let _ = std::fs::remove_dir_all(reel(&st, &id)?); return Err(e); }
+            if let Err(e) = ask(&st, |reply| Cmd::Start { id: n, place: place.clone(), kind, reply }) { if kind != Kind::Full { let _ = std::fs::remove_dir_all(place); } return Err(e); }
             st.jobs.lock().unwrap().insert(id.clone(), n);
             Ok(json!(id))
         }
+        "rec-pause" | "rec-resume" => {
+            let n = *st.jobs.lock().unwrap().get(&id).ok_or("No such recording")?;
+            if name == "rec-pause" { return Ok(json!(ask(&st, |reply| Cmd::Pause { id: n, reply })?)); }
+            fractions(&app, &st)?;
+            ask(&st, |reply| Cmd::Resume { id: n, reply })?;
+            ok
+        }
         "rec-stop" => {
             let n = st.jobs.lock().unwrap().remove(&id).ok_or("No such recording")?;
-            let (reply, answer) = channel();
-            st.engine.lock().unwrap().as_ref().ok_or("The capture stopped.")?.tx.send(Cmd::Stop { id: n, reply }).map_err(text)?;
-            Ok(json!(answer.recv().map_err(text)??))
+            Ok(json!(ask(&st, |reply| Cmd::Stop { id: n, reply })?))
         }
         "rec-cancel" => {
             if let (Some(n), Some(e)) = (st.jobs.lock().unwrap().remove(&id), st.engine.lock().unwrap().as_ref()) { let _ = e.tx.send(Cmd::Cancel(n)); }
@@ -255,12 +287,26 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         }
         "reel-save-edit" => { let mut p = project(&st, &id)?; p["edit"] = args.get(1).cloned().unwrap_or(Value::Null); write_project(&st, &id, &p)?; ok }
         "reel-show" => {
-            if let Some(f) = project(&st, &id)?["output"].as_str() {
-                use std::os::windows::process::CommandExt;
-                std::process::Command::new("explorer").raw_arg(format!("/select,\"{f}\"")).spawn().map_err(text)?;
-            }
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", finished(&st, &id)?.display())).spawn().map_err(text)?;
             ok
         }
+        "share-start" => {
+            let file = finished(&st, &id)?;
+            let mut places = share::addresses();
+            if st.test.is_some() || flag("--loopback").is_some() { places = vec![("This computer".into(), std::net::Ipv4Addr::LOCALHOST)]; }
+            let want = args.get(1).and_then(Value::as_str).unwrap_or("");
+            let (_, ip) = places.iter().find(|p| p.1.to_string() == want).or(places.first()).ok_or("This PC is not connected to Wi-Fi or a network cable.")?;
+            *st.share.lock().unwrap() = None;
+            let s = share::start(file, *ip)?;
+            let qr = qrcodegen::QrCode::encode_text(&s.url, qrcodegen::QrCodeEcc::Medium).map_err(text)?;
+            let rows: Vec<String> = (0..qr.size()).map(|y| (0..qr.size()).map(|x| if qr.get_module(x, y) { '1' } else { '0' }).collect()).collect();
+            let out = json!({ "url": s.url, "qr": rows, "ip": ip.to_string(), "networks": places.iter().map(|(n, i)| json!({ "name": n, "ip": i.to_string() })).collect::<Vec<_>>() });
+            *st.share.lock().unwrap() = Some(s);
+            Ok(out)
+        }
+        "share-state" => Ok(json!(st.share.lock().unwrap().as_ref().map_or(3, |s| s.state.load(std::sync::atomic::Ordering::Relaxed)))),
+        "share-stop" => { *st.share.lock().unwrap() = None; ok }
         "reel-trash" => { trash::delete(reel(&st, &id)?).map_err(text)?; Ok(json!(true)) }
         "region-get" => fractions(&app, &st),
         "displays" => {
@@ -285,7 +331,7 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
             ok
         }
         "recording" => {
-            st.ui.lock().unwrap().recording = !(arg.is_null() || arg == json!(false) || arg == json!(0));
+            { let mut ui = st.ui.lock().unwrap(); ui.recording = arg["on"] == json!(true); ui.paused = arg["paused"] == json!(true); }
             emit(&app, "overlay", "recording", arg);
             ok
         }
@@ -305,12 +351,13 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         }
         "win-min" => { panel(&app)?.minimize().map_err(text)?; ok }
         "win-close" => { app.exit(0); ok }
-        "overlay-hot" => ok, // handled by follow_mouse
+        "overlay-hot" => { st.ui.lock().unwrap().hot = serde_json::from_value(arg).map_err(text)?; ok }
+        "overlay-press" => { emit(&app, "main", "press", arg); ok }
         "overlay-drag" => {
             let at = app.cursor_position().map_err(text)?;
             let mut ui = st.ui.lock().unwrap();
             let was = ui.drag.is_some();
-            ui.drag = match id.as_str() { _ if ui.recording => None, "move" => Some((false, at, ui.frame)), "size" => Some((true, at, ui.frame)), _ => None };
+            ui.drag = match id.as_str() { _ if ui.recording && !(ui.paused && id == "move") => None, "move" => Some((false, at, ui.frame)), "size" => Some((true, at, ui.frame)), _ => None };
             let done = was && ui.drag.is_none();
             drop(ui);
             if done { save_settings(&st); }
@@ -325,8 +372,9 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
     }
 }
 
+fn flag(name: &str) -> Option<String> { std::env::args().find(|a| a.starts_with(name)) }
+
 fn main() {
-    let flag = |name: &str| std::env::args().find(|a| a.starts_with(name));
     let test = flag("--selftest").map(|a| a[2..].to_string());
     let visible = flag("--visible").is_some();
     let mut builder = tauri::Builder::default();
@@ -335,7 +383,10 @@ fn main() {
     }
     builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, key, e| {
-            if e.state() == ShortcutState::Pressed { emit(app, "main", if key.key == tauri_plugin_global_shortcut::Code::F9 { "toggle-record" } else { "save-replay" }, Value::Null); }
+            if e.state() == ShortcutState::Pressed { 
+                use tauri_plugin_global_shortcut::Code;
+                emit(app, "main", "press", json!(match key.key { Code::F8 => "pause", Code::F9 => "record", _ => "replay" }));
+            }
         }).build())
         .invoke_handler(tauri::generate_handler![daw, live, read_reel, save_file])
         .setup(move |app| {
@@ -345,14 +396,18 @@ fn main() {
                 // The same folder version 1 used, so older recordings show up.
                 None => (app.path().data_dir()?.join("DawReel"), app.path().video_dir()?.join("DawReel")),
             };
-            app.manage(App { ui: Default::default(), region: Default::default(), engine: Default::default(), jobs: Default::default(), data, videos, test: test.clone() });
+            let own = flag("--data=").map(|_| data.join("web")); // and their settings too
+            app.manage(App { ui: Default::default(), region: Default::default(), engine: Default::default(), jobs: Default::default(), share: Default::default(), data, videos, test: test.clone() });
             let st = app.state::<App>();
             load_settings(&h, &st)?;
 
-            let page = |name: &str, url: &str| WebviewWindowBuilder::new(app, name, WebviewUrl::App(url.into()))
+            let page = |name: &str, url: &str| {
+                let w = WebviewWindowBuilder::new(app, name, WebviewUrl::App(url.into()));
+                if let Some(d) = &own { w.data_directory(d.clone()) } else { w }
                 .initialization_script(include_str!("../bridge.js"))
                 .decorations(false).resizable(false).always_on_top(true).content_protected(!visible)
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows");
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
+            };
             let url = st.test.as_ref().map_or("src/index.html".into(), |t| format!("src/index.html?{t}"));
             let main = page("main", &url).title("DawReel").inner_size(PANEL.0, PANEL.1).background_color(tauri::window::Color(16, 19, 15, 255)).build()?;
             if let Some(m) = main.primary_monitor()? {
@@ -367,7 +422,7 @@ fn main() {
             overlay.set_ignore_cursor_events(true)?;
             place(&h);
             let keys = app.global_shortcut();
-            for k in ["ctrl+shift+f9", "ctrl+shift+f10"] { if let Err(e) = keys.register(k) { eprintln!("{k}: {e}"); } }
+            for k in ["ctrl+shift+f8", "ctrl+shift+f9", "ctrl+shift+f10"] { if let Err(e) = keys.register(k) { eprintln!("{k}: {e}"); } }
             std::thread::spawn({ let h = h.clone(); move || { std::thread::sleep(Duration::from_millis(800)); place(&h); follow_mouse(h) } });
             Ok(())
         })

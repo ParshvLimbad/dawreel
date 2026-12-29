@@ -2,29 +2,41 @@ import {
   Output, Mp4OutputFormat, BufferTarget,
   CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, CanvasSink,
 } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
-import { drawFrame, FORMATS, LOOKS, STYLES, MOVES, VIZ } from './draw.js';
+import { drawFrame, FORMATS, LOOKS, STYLES, MOVES } from './draw.js';
 import { trackPlayhead } from './follow.js';
-import { analyse, loudest, soundChain, renderSound } from './sound.js';
+import { analyse, findKey, loudest, NOTES, shiftKey, soundChain, renderSound } from './sound.js';
+import { joinParts } from './parts.js';
+import { VIZ } from './visuals.js';
 
 const $ = (id) => document.getElementById(id);
-const MAX_SECONDS = 180;
+const MAX_SECONDS = 180, MAX_SCREEN = 3 * 3600;
 const REPLAY = 30;
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const clock = (s) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}` : Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const fine = (s) => `${Math.floor(s / 60)}:${(Math.floor((s % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
 /* ================= capture ================= */
 
-let live = false, lastSound = 0, region = null, rec = null, busy = false, starting = false;
+let live = false, lastSound = 0, lastVoice = 0, region = null, rec = null, busy = false, starting = false, said = '';
+let full = localStorage.full === '1';
 
 function hear(text, cls = '') { $('hear').textContent = text; $('hear').className = cls; }
+const note = (...parts) => $('note').replaceChildren(...parts);
 
 async function openStream() {
   if (live || starting) return;
   starting = true;
   try {
-    const info = await daw.native.open();
+    let info;
+    const open = (mic) => daw.native.open({ mic, full });
+    try { info = await open(localStorage.mic || null); } catch (e) {
+      if (!localStorage.mic) throw e;
+      // Recording without the microphone beats not recording at all.
+      note(`${e.message ?? e}`);
+      localStorage.mic = ''; $('mic').value = ''; $('micMeter').hidden = true;
+      info = await open(null);
+    }
     live = true;
     lastSound = 0;
     startReplay();
@@ -41,29 +53,48 @@ function closeStream() {
   if (live) daw.native.close();
   live = false;
 }
+async function reopen() { closeStream(); await daw.call('start-capture'); }
+
+// Time recorded so far, without pauses.
+const recorded = () => (rec ? rec.base + (rec.paused ? 0 : (performance.now() - rec.at) / 1000) : 0);
+const keptTime = () => recorded() - rec.parts.reduce((s, p) => s + (p.gone ? p.to - p.from : 0), 0);
+
+// Shows the state of the recording here and on the frame.
+function tell(count = 0) {
+  const on = !!rec, time = on ? clock(keptTime()) : '', paused = on && rec.paused, undo = paused && rec.parts.some((p) => !p.gone);
+  $('rec').textContent = count ? `Starting in ${count}` : on ? `${paused ? (rec.full ? 'Finish' : 'Make the reel') : 'Stop'}  ${time}` : full ? 'Record the screen' : 'Record';
+  $('rec').classList.toggle('on', on);
+  $('pause').hidden = !on; $('pause').textContent = paused ? 'Record more' : 'Pause';
+  $('undo').hidden = !undo || rec.full;
+  document.body.classList.toggle('rec', on); document.body.classList.toggle('paused', paused);
+  for (const n of document.querySelectorAll('#display, #mic, #modes button, #follow, #replayOn')) n.disabled = on || !!count;
+  const now = JSON.stringify({ on, paused, count, time, undo });
+  if (now !== said) { said = now; daw.call('recording', JSON.parse(now)); }
+}
 
 function drawLive() {
   if (!live) return;
-  const db = daw.native.paint($('live'));
+  const { sound, mic } = daw.native.paint($('live'));
   if (daw.native.error) {
+    const why = daw.native.error;
     rec = null;
-    closeStream();
-    document.body.classList.remove('rec'); $('rec').classList.remove('on'); $('rec').textContent = 'Record'; $('display').disabled = false;
-    daw.call('recording', false);
-    hear(`Screen capture ended: ${daw.native.error} Press Record to restart it.`, 'bad');
+    closeStream(); tell();
+    hear(`Screen capture ended: ${why} Press Record to restart it.`, 'bad');
     return;
   }
-  $('level').style.height = `${clamp((db + 50) * 2, 0, 100)}%`;
-  if (db > -60) lastSound = performance.now();
-  if (lastSound && performance.now() - lastSound < 2000) hear('Hearing your DAW', 'ok');
-  else hear('No sound yet. Press play in your DAW.');
+  const show = (el, db) => { const h = `${Math.round(clamp((db + 50) * 2, 0, 100))}%`; if (el.style.height !== h) el.style.height = h; };
+  show($('level'), sound); show($('micLevel'), mic);
+  const now = performance.now();
+  if (sound > -60) lastSound = now;
+  if (mic > -45) lastVoice = now;
+  const [text, cls] = lastSound && now - lastSound < 2000 ? [`Hearing your DAW${localStorage.mic && lastVoice && now - lastVoice < 2000 ? ' and you' : ''}`, 'ok'] : ['No sound yet. Press play in your DAW.', ''];
+  if ($('hear').textContent !== text) hear(text, cls);
   if (rec) {
-    const s = (performance.now() - rec.at) / 1000;
-    $('rec').textContent = `Stop  ${clock(s)}`;
-    if (s >= MAX_SECONDS) stopRecording();
+    tell();
+    if (!rec.paused && recorded() >= (rec.full ? MAX_SCREEN : MAX_SECONDS)) stopRecording();
   }
 }
-setInterval(drawLive, 33);
+setInterval(drawLive, 60);
 
 /* ---------- instant replay: two overlapping background recordings, the older always covers the last 30 s ---------- */
 
@@ -83,7 +114,7 @@ async function replayJob(r) {
 }
 async function startReplay() {
   stopReplay();
-  if (!$('replayOn').checked || !live || rec) return;
+  if (!$('replayOn').checked || !live || rec || full) return;
   const r = (replay = { jobs: [], timer: 0 });
   const fail = (e) => { if (replay === r) { stopReplay(); hear(`Instant replay stopped: ${e.message}`, 'bad'); } };
   try { await replayJob(r); } catch (e) { return fail(e); }
@@ -102,56 +133,94 @@ async function saveReplay() {
   await saveTake(job, REPLAY);
 }
 
-const capture = () => daw.native.record($('follow').checked, region);
+const capture = () => daw.native.record($('follow').checked ? 'wide' : 'slice', region);
 
 async function startRecording() {
   if (rec || busy) return;
   if (!live) { await daw.call('start-capture'); if (!live) return; }
   busy = true;
   stopReplay();
+  note();
   try {
     for (let n = Number($('countdown').value); n > 0; n--) {
-      $('rec').textContent = `Starting in ${n}`;
-      await daw.call('recording', n);
+      tell(n);
       await new Promise((ok) => setTimeout(ok, 1000));
     }
-    rec = await capture();
-    document.body.classList.add('rec');
-    $('rec').classList.add('on');
-    $('display').disabled = true;
-    await daw.call('recording', true);
-  } catch (e) { hear(`Recording failed: ${e.message}`, 'bad'); $('rec').textContent = 'Record'; daw.call('recording', false); } finally { busy = false; }
+    const job = await (full ? daw.native.record('full', region) : capture());
+    rec = { ...job, full, base: 0, at: performance.now(), paused: false, parts: [{ from: 0, to: null, x: region?.x ?? 0 }] };
+  } catch (e) { note(`Recording failed: ${e.message ?? e}`); } finally { busy = false; tell(); }
+}
+
+// Pause, move the frame if you like, and carry on in the same reel.
+async function togglePause() {
+  if (!rec || busy) return;
+  busy = true;
+  try {
+    if (rec.paused) {
+      await rec.resume();
+      rec.at = performance.now(); rec.paused = false;
+      rec.parts.push({ from: rec.base, to: null, x: region?.x ?? 0 });
+    } else {
+      rec.base = await rec.pause();
+      rec.paused = true;
+      rec.parts.at(-1).to = rec.base;
+    }
+  } catch (e) { note(`${e.message ?? e}`); } finally { busy = false; if (rec) tell(); }
+}
+function undoPart() {
+  const last = rec?.paused && !rec.full && rec.parts.findLast((p) => !p.gone);
+  if (last) { last.gone = true; tell(); }
 }
 
 async function stopRecording() {
   if (!rec || busy) return;
   const job = rec;
+  if (job.full) return saveScreen(job);
+  if (job.parts.every((p) => p.gone)) { rec = null; job.output.cancel(); tell(); startReplay(); return; } // every part was undone
   rec = null;
   await saveTake(job);
+}
+
+// A whole-screen recording is already a finished file.
+async function saveScreen(job) {
+  busy = true;
+  $('rec').disabled = true;
+  try {
+    const seconds = await job.output.finalize();
+    note(`Saved ${clock(seconds)} to Videos\\DawReel `, el('button', { textContent: 'Show file', onclick: () => daw.call('reel-show', job.id) }), ' ', el('button', { textContent: 'Send to phone', onclick: () => sendToPhone(job.id) }));
+  } catch (e) { note(`Recording could not be saved: ${e.message ?? e}`); } finally { rec = null; busy = false; $('rec').disabled = false; tell(); startReplay(); }
 }
 
 async function saveTake(job, last = 0) {
   busy = true;
   $('rec').disabled = true;
-  $('rec').textContent = 'Saving…';
   try {
-    await job.output.finalize();
+    const seconds = await job.output.finalize();
     if (job.error) throw job.error;
-    const bytes = job.output.target.buffer;
+    let bytes = job.output.target.buffer, cuts = null;
+    if (job.parts) {
+      job.parts.at(-1).to ??= seconds;
+      const kept = job.parts.filter((p) => !p.gone && p.to - p.from > 0.02);
+      const meta = { duration: seconds, thumb: '', strip: job.strip };
+      if (kept.length < job.parts.length) {
+        const id = await daw.call('reel-create', bytes, meta);
+        bytes = await joinParts(id, kept, inputFor, (p) => { $('rec').textContent = `Joining parts ${Math.round(p * 100)}%`; });
+        job.id = id;
+      }
+      let t = 0;
+      cuts = kept.map((p) => { const c = { t, x: p.x }; t += p.to - p.from; return c; });
+    }
     const duration = await clipDuration(bytes);
     const edit = last && duration > last ? { start: duration - last } : null;
-    const id = await daw.call('reel-create', bytes, { duration, thumb: await thumbnail(bytes, job.strip), strip: job.strip, edit });
+    const strip = job.strip && { ...job.strip, x: cuts?.[0].x ?? job.strip.x };
+    const id = await daw.call('reel-create', bytes, { id: job.id, duration, thumb: await thumbnail(bytes, strip), strip, cuts, edit });
     await openEditor(id);
   } catch (e) {
-    alert(`Recording could not be saved: ${e.message}`);
+    alert(`Recording could not be saved: ${e.message ?? e}`);
   } finally {
     busy = false;
-    document.body.classList.remove('rec');
-    $('rec').classList.remove('on');
-    $('rec').textContent = 'Record';
     $('rec').disabled = false;
-    $('display').disabled = false;
-    await daw.call('recording', false);
+    tell();
   }
 }
 
@@ -172,11 +241,28 @@ async function listReels() {
     el('span', { className: 'grow' },
       new Date(r.created).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
       el('small', { textContent: `${clock(r.duration)}, ${r.output ? 'exported' : 'not exported'}` })),
-    ...(r.output ? [el('button', { textContent: 'Show', onclick: () => daw.call('reel-show', r.id) })] : []),
+    ...(r.output ? [el('button', { textContent: 'Show', onclick: () => daw.call('reel-show', r.id) }), el('button', { textContent: 'Phone', title: 'Send the exported reel to your phone', onclick: () => sendToPhone(r.id) })] : []),
     el('button', { textContent: 'Edit', onclick: () => openEditor(r.id).catch((e) => alert(e.message)) }),
     el('button', { textContent: '×', ariaLabel: 'Remove recording', onclick: async () => { if (await daw.call('reel-trash', r.id)) listReels(); } }),
   )));
   if (!reels.length) $('reels').append(el('li', { className: 'hint', textContent: 'Your takes show up here.' }));
+}
+
+async function listMicrophones() {
+  const all = await daw.call('microphones');
+  $('mic').replaceChildren(el('option', { value: '', textContent: 'No microphone' }), ...all.map((m) => el('option', { value: m.id, textContent: m.name })));
+  if (!all.some((m) => m.id === localStorage.mic)) localStorage.mic = '';
+  $('mic').value = localStorage.mic; $('micMeter').hidden = !localStorage.mic;
+}
+
+function showMode() {
+  chips($('modes'), [[false, 'Reel'], [true, 'Whole screen']], full, async (v) => { if (rec || busy || v === full) return; full = v; localStorage.full = v ? '1' : '0'; showMode(); await reopen(); });
+  document.body.classList.toggle('full', full);
+  for (const n of document.querySelectorAll('.reelOnly')) n.hidden = full;
+  $('replay').hidden = full || !$('replayOn').checked;
+  $('modeHint').textContent = full ? 'Records the whole screen straight to an MP4 in Videos\\DawReel, up to 3 hours.' : 'Pause to move the frame and record the next part. 3 minutes max.';
+  daw.call('overlay-show', !full && $('showFrame').checked);
+  tell();
 }
 
 async function listDisplays() {
@@ -191,8 +277,8 @@ const view = $('view').getContext('2d');
 
 const freshEdit = (duration) => ({
   start: 0, end: duration, bpm: 0, snap: false,
-  speed: 1, reverb: 0, volume: 1, fadeIn: 0, fadeOut: 0, normalize: false,
-  follow: true, linePos: 0.35, line: null, bg: 'screen', viz: 'Ring', art: null, format: '9:16', fit: 'fill',
+  speed: 1, reverb: 0, volume: 1, voice: 1, fadeIn: 0, fadeOut: 0, normalize: false,
+  follow: true, linePos: 0.35, line: null, bg: 'screen', viz: 'Ring', art: null, title: '', artist: localStorage.artist || '', key: null, format: '9:16', fit: 'fill',
   look: 'None', glow: 0, move: 'None', motion: 0.6, texts: [],
   bar: false, wave: false, accent: '#d4f94e', brand: localStorage.brand || '', fps: 60,
 });
@@ -204,6 +290,7 @@ async function decodeAudio(bytes) {
   for (let c = 0; c < buffer.numberOfChannels; c++) { const d = buffer.getChannelData(c); for (let i = 0; i < d.length; i++) samples[i] += d[i] / buffer.numberOfChannels; }
   return { buffer, audio: { samples, rate: buffer.sampleRate, ...analyse(samples, buffer.sampleRate) } };
 }
+const decodeOnly = (bytes) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes.slice(0));
 
 function loadVideo(url, muted) {
   const v = document.createElement('video');
@@ -228,28 +315,47 @@ function connectSound(video) {
   deck?.ac.close();
   const ac = new AudioContext({ sampleRate: 48000 }), fade = ac.createGain();
   fade.connect(ac.destination);
-  deck = { ac, fade, chain: soundChain(ac, ac.createMediaElementSource(video), fade) };
+  deck = { ac, fade, chain: soundChain(ac, ac.createMediaElementSource(video), fade), voice: ac.createGain(), talking: null };
+  deck.voice.connect(deck.chain.out);
+}
+// The microphone track runs next to the video and starts over whenever the video jumps.
+function speak() {
+  const d = deck;
+  if (!d) return;
+  try { d.talking?.stop(); } catch { /* not started */ }
+  d.talking = null;
+  if (!ed?.voice || ed.video.paused || ed.video.seeking) return;
+  const s = d.ac.createBufferSource();
+  s.buffer = ed.voice; s.playbackRate.value = ed.edit.speed;
+  s.connect(d.voice);
+  s.start(0, ed.video.currentTime);
+  d.talking = s;
 }
 function applySound() {
   const { edit, video, own, audio } = ed;
   for (const v of [video, own?.video]) if (v) { v.preservesPitch = false; v.playbackRate = v === video ? edit.speed : 1; }
-  deck.chain.set(edit, audio.peak);
+  deck.chain.set(edit, audio.peak, !!ed.voice);
+  deck.voice.gain.value = edit.voice;
+  if (deck.talking && deck.talking.playbackRate.value !== edit.speed) speak();
 }
 const outLength = (e) => (e.end - e.start) / e.speed;
 
 async function openEditor(id) {
-  const { project, clip, sound } = await daw.call('reel-open', id);
+  const { project, clip, sound, voice } = await daw.call('reel-open', id);
   const bytes = clip.buffer.slice(clip.byteOffset, clip.byteOffset + clip.byteLength);
   const blob = new Blob([bytes], { type: 'video/mp4' });
   const url = URL.createObjectURL(blob);
-  const [{ buffer, audio }, video] = await Promise.all([decodeAudio(sound ? sound.buffer : bytes), loadVideo(url, false)]);
+  const [{ buffer, audio }, video, talk] = await Promise.all([decodeAudio(sound ? sound.buffer : bytes), loadVideo(url, false), voice ? decodeOnly(voice.buffer) : null]);
   closeStream();
   const edit = { ...freshEdit(project.duration), ...project.edit };
   if (edit.bg === 'own') edit.bg = 'screen'; // the user's own file is not stored with the project
   if (!edit.bpm) edit.bpm = audio.bpm;
-  ed = { id, duration: project.duration, edit, audio, buffer, video, blob, url, own: null, art: await loadArt(edit.art), strip: project.strip };
+  audio.key = findKey(audio.samples, audio.rate);
+  edit.key ??= audio.key;
+  ed = { id, duration: project.duration, edit, audio, buffer, video, blob, url, own: null, art: await loadArt(edit.art), strip: project.strip && { ...project.strip, cuts: project.cuts }, cuts: project.cuts, voice: talk };
   connectSound(video);
-  video.onseeked = paint;
+  video.onseeked = () => { paint(); speak(); };
+  video.onplaying = video.onpause = video.onseeking = video.onwaiting = speak;
   $('capture').hidden = true; $('editor').hidden = false; $('back').hidden = false;
   $('title').textContent = new Date(project.created).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   $('status').textContent = '';
@@ -290,7 +396,7 @@ async function closeEditor() {
   $('capture').hidden = false; $('editor').hidden = true; $('back').hidden = true;
   $('title').textContent = 'DawReel';
   await daw.call('editor-mode', false);
-  await daw.call('overlay-show', $('showFrame').checked);
+  await daw.call('overlay-show', !full && $('showFrame').checked);
   listReels();
   await daw.call('start-capture');
 }
@@ -344,6 +450,8 @@ async function drawWave() {
     for (let j = Math.floor(i * step); j < (i + 1) * step; j++) m = Math.max(m, Math.abs(samples[j]));
     x.fillRect(i, mid - m * 48, 1, Math.max(1, m * 96));
   }
+  x.fillStyle = '#ffc53d';
+  for (const q of ed.cuts?.slice(1) || []) x.fillRect((q.t / ed.duration) * c.width - 1, 76, 3, 104); // where a new part begins
   placeTrim();
   const track = await inputFor(ed.blob).getPrimaryVideoTrack();
   const n = 22, w = c.width / n, times = Array.from({ length: n }, (_, i) => ((i + 0.5) / n) * ed.duration);
@@ -402,6 +510,8 @@ function renderControls() {
   chips($('moves'), ['None', 'Zoom', 'Shake', 'Flash'].map((l) => [l, l]), e.move, pick('move'));
   $('lineRow').hidden = !ed.strip || e.bg !== 'screen'; $('followOn').checked = e.follow;
   $('vizRow').hidden = e.bg !== 'visual';
+  $('voiceRow').hidden = !ed.voice;
+  $('keyHint').textContent = e.speed === 1 || !e.key ? '' : `Shown as ${Math.round(e.bpm * e.speed)} BPM, ${shiftKey(e.key, e.speed)} at this speed.`;
   $('art').textContent = e.art ? 'Remove cover art' : 'Cover art';
   $('bpm').value = e.bpm || ''; $('snap').checked = e.snap; $('fps').value = e.fps;
   for (const n of document.querySelectorAll('[data-edit]')) { const v = e[n.dataset.edit]; if (n.type === 'checkbox') n.checked = v; else if (n !== document.activeElement) n.value = v; }
@@ -457,7 +567,7 @@ async function pickOwn(file) {
 
 /* ================= export ================= */
 
-async function renderReel({ blob, own, buffer, audio, edit, art, strip }, progress = () => {}) {
+async function renderReel({ blob, own, buffer, audio, edit, art, strip, voice }, progress = () => {}) {
   const FPS = edit.fps, canvas = new OffscreenCanvas(...FORMATS[edit.format]), ctx = canvas.getContext('2d', { alpha: false });
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const v = new CanvasSource(canvas, { codec: 'avc', bitrate: 12e6, keyFrameInterval: 2 });
@@ -483,7 +593,7 @@ async function renderReel({ blob, own, buffer, audio, edit, art, strip }, progre
         }
       })();
     }
-    const audioDone = renderSound(buffer, edit, audio.peak).then((sound) => a.add(sound)).then(() => a.close());
+    const audioDone = renderSound(buffer, edit, audio.peak, voice).then((sound) => a.add(sound)).then(() => a.close());
     audioDone.catch(() => {});
     let last = null;
     for (let i = 0; i < frames; i++) {
@@ -518,7 +628,7 @@ async function exportReel() {
     await saveEdit();
     const bytes = await renderReel({ ...ed, own: ed.own?.file }, (p) => { $('export').textContent = `Exporting ${Math.round(p * 100)}%`; });
     const file = await daw.call('reel-export', ed.id, bytes);
-    $('status').replaceChildren(`Saved to ${file} `, el('button', { textContent: 'Show file', onclick: () => daw.call('reel-show', ed.id) }));
+    $('status').replaceChildren(`Saved to ${file} `, el('button', { textContent: 'Show file', onclick: () => daw.call('reel-show', ed.id) }), ' ', el('button', { textContent: 'Send to phone', onclick: () => sendToPhone(ed.id) }));
   } catch (e) { $('status').textContent = `Export failed: ${e.message}`; } finally {
     busy = false;
     controls.forEach((c) => { c.disabled = false; });
@@ -526,23 +636,54 @@ async function exportReel() {
   }
 }
 
+/* ================= send to phone ================= */
+
+let watching = 0;
+async function sendToPhone(id, ip = null) {
+  clearInterval(watching);
+  const say = (t) => { $('phoneState').textContent = t; };
+  try {
+    const { url, qr, networks, ip: used } = await daw.call('share-start', id, ip);
+    const c = $('qr'), x = c.getContext('2d'), quiet = 4, k = 8;
+    c.width = c.height = (qr.length + quiet * 2) * k;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000';
+    qr.forEach((row, y) => [...row].forEach((on, i) => { if (on === '1') x.fillRect((i + quiet) * k, (y + quiet) * k, k, k); }));
+    c.hidden = false;
+    $('phoneUrl').textContent = url;
+    $('networks').hidden = networks.length < 2;
+    $('networks').replaceChildren(...networks.map((n) => el('option', { value: n.ip, textContent: `${n.name} (${n.ip})`, selected: n.ip === used })));
+    $('networks').onchange = (e) => sendToPhone(id, e.target.value);
+    say('Waiting for your phone');
+    watching = setInterval(async () => {
+      const s = await daw.call('share-state').catch(() => 3);
+      say(['Waiting for your phone', 'Opened on your phone. Tap Save there.', 'Saved to your phone.', 'Sharing has ended. Close this and press Send to phone again.'][s]);
+      if (s === 3) clearInterval(watching);
+    }, 700);
+  } catch (e) { $('qr').hidden = true; $('networks').hidden = true; $('phoneUrl').textContent = ''; say(`${e.message ?? e}`); }
+  if (!$('phone').open) $('phone').showModal();
+}
+
 /* ================= wiring ================= */
 
 function wire() {
   $('rec').onclick = () => (rec ? stopRecording() : startRecording());
-  daw.on('toggle-record', () => { if (!ed) $('rec').click(); });
-  daw.on('save-replay', saveReplay);
+  daw.on('press', (key) => { if (!ed) ({ record: () => $('rec').click(), pause: togglePause, undo: undoPart, replay: saveReplay })[key]?.(); });
+  $('pause').onclick = togglePause; $('undo').onclick = undoPart;
+  $('mic').onchange = async (e) => { localStorage.mic = e.target.value; $('micMeter').hidden = !e.target.value; note(); await reopen(); };
+  $('phoneClose').onclick = () => $('phone').close();
+  $('phone').onclose = () => { clearInterval(watching); daw.call('share-stop'); };
+  $('keys').replaceChildren(...NOTES.flatMap((n) => [el('option', { value: `${n} minor` }), el('option', { value: `${n} major` })]));
   let settle;
-  daw.on('region', (r) => { if (rec) return; region = r; if (replay) stopReplay(); clearTimeout(settle); settle = setTimeout(startReplay, 700); });
+  daw.on('region', (r) => { region = r; if (rec) return; if (replay) stopReplay(); clearTimeout(settle); settle = setTimeout(startReplay, 700); });
   $('replay').onclick = saveReplay;
-  $('replayOn').checked = localStorage.replay === '1'; $('replay').hidden = !$('replayOn').checked;
+  $('replayOn').checked = localStorage.replay === '1'; 
   $('replayOn').onchange = (e) => { localStorage.replay = e.target.checked ? '1' : '0'; $('replay').hidden = !e.target.checked; startReplay(); };
   $('follow').checked = localStorage.follow === '1';
   $('follow').onchange = (e) => { localStorage.follow = e.target.checked ? '1' : '0'; startReplay(); };
   $('countdown').value = localStorage.countdown || '0';
   $('countdown').onchange = (e) => { localStorage.countdown = e.target.value; };
   $('min').onclick = () => daw.call('win-min');
-  $('close').onclick = async () => { if (busy || rec) return; await saveEdit(); daw.call('win-close'); };
+  $('close').onclick = async () => { if (busy || rec) { note('Stop the recording first.'); return; } await saveEdit(); daw.call('win-close'); };
   $('back').onclick = closeEditor;
   $('showFrame').onchange = (e) => daw.call('overlay-show', e.target.checked);
   $('display').onchange = async (e) => { closeStream(); await daw.call('display-set', Number(e.target.value)); await daw.call('start-capture'); };
@@ -553,8 +694,8 @@ function wire() {
   for (const n of document.querySelectorAll('[data-edit]')) n.oninput = () => {
     const key = n.dataset.edit;
     ed.edit[key] = n.type === 'checkbox' ? n.checked : n.type === 'range' ? Number(n.value) : n.value;
-    if (key === 'brand') localStorage.brand = n.value;
-    if (['reverb', 'volume', 'normalize'].includes(key)) applySound();
+    if (key === 'brand' || key === 'artist') localStorage[key] = n.value;
+    if (['reverb', 'volume', 'normalize', 'voice'].includes(key)) applySound();
     changed();
   };
   $('bpm').onchange = (e) => { ed.edit.bpm = clamp(Number(e.target.value) || ed.audio.bpm, 40, 250); e.target.value = ed.edit.bpm; changed(); };
@@ -611,9 +752,10 @@ function wire() {
 async function init() {
   wire();
   region = await daw.call('region-get');
-  await Promise.all([listReels(), listDisplays()]);
+  await Promise.all([listReels(), listDisplays(), listMicrophones()]);
+  showMode();
   await daw.call('start-capture');
 }
 
-if (location.search.includes('selftest')) import('./selftest.js').then((m) => m.run({ renderReel, decodeAudio, inputFor, openStream, closeStream, freshEdit, trackPlayhead, pickSound: analyse, loudest }));
+if (location.search.includes('selftest')) import('./selftest.js').then((m) => m.run({ renderReel, decodeAudio, inputFor, openStream, closeStream, freshEdit, trackPlayhead, pickSound: analyse, loudest, findKey, joinParts }));
 else init();

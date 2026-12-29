@@ -1,6 +1,7 @@
 //! Records one display with Windows Graphics Capture and the system sound with WASAPI loopback.
 //! Both streams are stamped by the same clock (QPC, 100 ns units), which is what keeps them in sync.
-//! Each job writes clip.mp4 (H.264 + AAC) and sound.wav (32-bit float, exactly what Windows played).
+//! A take writes clip.mp4 (H.264 + AAC), sound.wav (32-bit float, exactly what Windows played) and, with a
+//! microphone, voice.wav. A whole-screen recording is one MP4 with everything mixed.
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use windows::core::{factory, Interface, Result, HSTRING};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::*;
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
@@ -32,35 +34,42 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 const SECOND: i64 = 10_000_000;
 const FPS: i64 = 60;
 const LATE: i64 = SECOND / 5; // nothing older than this is still on its way
-pub const PREVIEW: (usize, usize) = (180, 320);
 
 /// Fractions of the display, as the page uses them.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Region { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
 
+/// The frame, the frame's height over the full width of the screen, or the whole screen.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind { Slice, Wide, Full }
+
 pub enum Cmd {
-    Start { id: u64, dir: PathBuf, wide: bool, reply: Sender<std::result::Result<(), String>> },
+    /// `place` is a folder for a take and a file for a whole-screen recording.
+    Start { id: u64, place: PathBuf, kind: Kind, reply: Sender<std::result::Result<(), String>> },
+    Pause { id: u64, reply: Sender<std::result::Result<f64, String>> },
+    /// Carries on where the frame is now. The size stays what it was.
+    Resume { id: u64, reply: Sender<std::result::Result<(), String>> },
     Stop { id: u64, reply: Sender<std::result::Result<f64, String>> },
     Cancel(u64),
     Quit,
 }
 
 #[derive(Default)]
-pub struct Live { pub pixels: Vec<u8>, pub peak: f32, pub wanted: bool, pub info: String, pub ended: Option<String> }
+pub struct Live { pub pixels: Vec<u8>, pub size: (u32, u32), pub peak: f32, pub mic: f32, pub wanted: bool, pub full: bool, pub info: String, pub ended: Option<String> }
 
 pub struct Engine { pub tx: Sender<Cmd>, pub live: Arc<Mutex<Live>>, thread: Option<std::thread::JoinHandle<()>> }
 
 impl Engine {
-    pub fn open(monitor: isize, region: Arc<Mutex<Region>>) -> std::result::Result<Engine, String> {
+    pub fn open(monitor: isize, region: Arc<Mutex<Region>>, mic: Option<String>, full: bool) -> std::result::Result<Engine, String> {
         let (tx, rx) = channel();
         let (ready, opened) = channel();
-        let live = Arc::new(Mutex::new(Live::default()));
+        let live = Arc::new(Mutex::new(Live { full, ..Default::default() }));
         let shared = live.clone();
         let thread = std::thread::spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
             timeBeginPeriod(1);
-            let end = match Capture::open(HMONITOR(monitor as _), region, shared.clone()) {
+            let end = match Capture::open(HMONITOR(monitor as _), region, shared.clone(), mic) {
                 Ok(mut c) => { let _ = ready.send(Ok(())); let r = c.run(rx); drop(c); r }
                 Err(e) => { let _ = ready.send(Err(e.message())); Ok(()) }
             };
@@ -92,25 +101,31 @@ fn now() -> i64 {
     }
 }
 
-/* ---------- system sound ---------- */
+/* ---------- system sound and microphone ---------- */
 
 struct Sound { client: IAudioClient, capture: IAudioCaptureClient, rate: u32, info: String }
 
 impl Sound {
-    unsafe fn open() -> Result<Sound> {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let client: IAudioClient = devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
+    /// What Windows plays, at the device's own rate. AAC only takes 44.1 or 48 kHz.
+    unsafe fn system() -> Result<Sound> {
+        let device = Self::devices()?.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        Self::open(&device, AUDCLNT_STREAMFLAGS_LOOPBACK, None)
+    }
+    unsafe fn microphone(id: &str, rate: u32) -> Result<Sound> { Self::open(&Self::devices()?.GetDevice(&HSTRING::from(id))?, 0, Some(rate)) }
+    unsafe fn devices() -> Result<IMMDeviceEnumerator> { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+
+    unsafe fn open(device: &IMMDevice, extra: u32, rate: Option<u32>) -> Result<Sound> {
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let mix = client.GetMixFormat()?;
-        let (rate, channels, bits) = ((*mix).nSamplesPerSec, (*mix).nChannels, (*mix).wBitsPerSample);
+        let (own, channels, bits) = ((*mix).nSamplesPerSec, (*mix).nChannels, (*mix).wBitsPerSample);
         CoTaskMemFree(Some(mix as _));
-        // Same rate as the device, so Windows does not resample. AAC only takes 44.1 or 48 kHz.
-        let out = if rate == 44100 { 44100 } else { 48000 };
+        let out = rate.unwrap_or(if own == 44100 { 44100 } else { 48000 });
         let want = WAVEFORMATEX { wFormatTag: 3, nChannels: 2, nSamplesPerSec: out, nAvgBytesPerSec: out * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
-        let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        let flags = extra | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2 * SECOND, 0, &want, None)?;
         let capture = client.GetService()?;
         client.Start()?;
-        Ok(Sound { client, capture, rate: out, info: format!("device {rate} Hz, {channels} ch, {bits} bit; recorded {out} Hz, 2 ch, 32 bit float") })
+        Ok(Sound { client, capture, rate: out, info: format!("device {own} Hz, {channels} ch, {bits} bit; recorded {out} Hz, 2 ch, 32 bit float") })
     }
     /// Every waiting packet as (time of its first sample, interleaved stereo).
     unsafe fn read(&self) -> Result<Vec<(i64, Vec<f32>)>> {
@@ -125,6 +140,26 @@ impl Sound {
         }
         Ok(out)
     }
+}
+/// Every microphone Windows has switched on, as (id, name).
+pub fn microphones() -> Vec<(String, String)> {
+    std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let found = (|| -> Result<Vec<(String, String)>> {
+            let all = Sound::devices()?.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            let mut out = vec![];
+            for i in 0..all.GetCount()? {
+                let d = all.Item(i)?;
+                let id = d.GetId()?;
+                let name = d.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+                out.push((id.to_string().unwrap_or_default(), name));
+                CoTaskMemFree(Some(id.0 as _));
+            }
+            Ok(out)
+        })();
+        CoUninitialize();
+        found.unwrap_or_default()
+    }).join().unwrap_or_default()
 }
 impl Drop for Sound { fn drop(&mut self) { unsafe { let _ = self.client.Stop(); } } }
 
@@ -152,19 +187,29 @@ impl Wav {
 
 /* ---------- one recording ---------- */
 
+/// Music and voice together can pass full level; this rounds the peaks off instead of cutting them.
+fn soft(v: f32) -> f32 { if v.abs() <= 0.8 { v } else { v.signum() * (0.8 + 0.2 * ((v.abs() - 0.8) / 0.2).tanh()) } }
+
+/// One sound source of a recording. `part` is the sample its current part began at.
+struct Track { wav: Option<Wav>, samples: i64, part: i64, fresh: bool }
+impl Track { fn new(wav: Option<Wav>) -> Track { Track { wav, samples: 0, part: 0, fresh: true } } }
+
 struct Job {
-    id: u64, dir: PathBuf, from: i64, crop: D3D11_BOX,
+    id: u64, place: PathBuf, kind: Kind, from: i64, end: Option<i64>, paused: Option<i64>, crop: D3D11_BOX,
     writer: IMFSinkWriter, video: u32, audio: u32, pool: IMFVideoSampleAllocatorEx,
-    wav: Wav, rate: i64, frames: i64, samples: i64,
+    rate: i64, frames: i64, encoded: i64,
+    tracks: Vec<Track>, // what Windows plays, then the microphone if there is one
+    mix: Option<[VecDeque<f32>; 2]>,
 }
 
 fn pair(a: u32, b: u32) -> u64 { ((a as u64) << 32) | b as u64 }
 
 impl Job {
-    unsafe fn start(cap: &Capture, id: u64, dir: PathBuf, wide: bool) -> Result<Job> {
-        std::fs::create_dir_all(&dir)?;
+    unsafe fn start(cap: &Capture, id: u64, place: PathBuf, kind: Kind) -> Result<Job> {
+        std::fs::create_dir_all(if kind == Kind::Full { place.parent().unwrap_or(&place) } else { &place })?;
         let mut r = *cap.region.lock().unwrap();
-        if wide { r.x = 0.0; r.w = 1.0; }
+        if kind != Kind::Slice { r.x = 0.0; r.w = 1.0; }
+        if kind == Kind::Full { r.y = 0.0; r.h = 1.0; }
         let crop = cap.crop(r);
         let (w, h) = (crop.right - crop.left, crop.bottom - crop.top);
 
@@ -174,7 +219,7 @@ impl Job {
         attrs.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &cap.manager)?;
         attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
         attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
-        let writer = MFCreateSinkWriterFromURL(&HSTRING::from(dir.join("clip.mp4").as_path()), None, &attrs)?;
+        let writer = MFCreateSinkWriterFromURL(&HSTRING::from(if kind == Kind::Full { place.clone() } else { place.join("clip.mp4") }.as_path()), None, &attrs)?;
 
         let picture = |sub: &windows::core::GUID| -> Result<IMFMediaType> {
             let t = MFCreateMediaType()?;
@@ -187,7 +232,11 @@ impl Job {
             Ok(t)
         };
         let out = picture(&MFVideoFormat_H264)?;
-        out.SetUINT32(&MF_MT_AVG_BITRATE, if wide { 28_000_000 } else { 16_000_000 })?;
+        out.SetUINT32(&MF_MT_AVG_BITRATE, match kind {
+            Kind::Slice => 16_000_000,
+            Kind::Wide => 28_000_000,
+            Kind::Full => (w * h * 6).clamp(8_000_000, 40_000_000), // about 5 GB an hour at 1080p
+        })?;
         out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
         out.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, FPS as u32)?;
         out.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
@@ -224,12 +273,16 @@ impl Job {
         pool.InitializeSampleAllocatorEx(4, 60, &how, &raw)?;
 
         writer.BeginWriting()?;
-        let wav = Wav::create(dir.join("sound.wav"), cap.sound.rate)?;
-        Ok(Job { id, dir, from: now(), crop, writer, video, audio, pool, wav, rate: cap.sound.rate as i64, frames: 0, samples: 0 })
+        let wav = |name: &str| -> Result<Option<Wav>> { Ok(if kind == Kind::Full { None } else { Some(Wav::create(place.join(name), cap.sound.rate)?) }) };
+        let mut tracks = vec![Track::new(wav("sound.wav")?)];
+        if cap.mic.is_some() { tracks.push(Track::new(wav("voice.wav")?)); }
+        let mix = (kind == Kind::Full && tracks.len() > 1).then(Default::default);
+        Ok(Job { id, place, kind, from: now(), end: None, paused: None, crop, writer, video, audio, pool, rate: cap.sound.rate as i64, frames: 0, encoded: 0, tracks, mix })
     }
 
     /// Writes the current picture for every 1/60 s slot before `until`.
     unsafe fn fill(&mut self, cap: &Capture, until: i64) -> Result<()> {
+        if self.paused.is_some() { return Ok(()); }
         while self.from + self.frames * SECOND / FPS < until {
             let sample = loop {
                 match self.pool.AllocateSample() {
@@ -253,9 +306,8 @@ impl Job {
         Ok(())
     }
 
-    unsafe fn write_sound(&mut self, x: &[f32]) -> Result<()> {
+    unsafe fn encode(&mut self, x: &[f32]) -> Result<()> {
         for part in x.chunks(9600) {
-            self.wav.add(part)?;
             let buffer = MFCreateMemoryBuffer(part.len() as u32 * 2)?;
             let mut p = std::ptr::null_mut();
             buffer.Lock(&mut p, None, None)?;
@@ -265,35 +317,91 @@ impl Job {
             let sample = MFCreateSample()?;
             sample.AddBuffer(&buffer)?;
             let n = part.len() as i64 / 2;
-            sample.SetSampleTime(self.samples * SECOND / self.rate)?;
+            sample.SetSampleTime(self.encoded * SECOND / self.rate)?;
             sample.SetSampleDuration(n * SECOND / self.rate)?;
             self.writer.WriteSample(self.audio, &sample)?;
-            self.samples += n;
+            self.encoded += n;
         }
         Ok(())
     }
 
+    unsafe fn put(&mut self, track: usize, x: &[f32]) -> Result<()> {
+        let t = &mut self.tracks[track];
+        if let Some(w) = &mut t.wav { w.add(x)?; }
+        t.samples += x.len() as i64 / 2;
+        let Some(mix) = &mut self.mix else { return if track == 0 { self.encode(x) } else { Ok(()) } };
+        mix[track].extend(x);
+        let n = mix[0].len().min(mix[1].len());
+        let [a, b] = mix;
+        let both: Vec<f32> = a.drain(..n).zip(b.drain(..n)).map(|(a, b)| soft(a + b)).collect();
+        self.encode(&both)
+    }
+
     /// Windows sends nothing while nothing plays, so gaps become silence.
     unsafe fn hush(&mut self, until: i64) -> Result<()> {
-        let missing = (until - self.from) * self.rate / SECOND - self.samples;
-        if missing > 0 { self.write_sound(&vec![0.0; missing as usize * 2])?; }
+        for i in 0..self.tracks.len() { self.hush_one(i, until)?; }
+        Ok(())
+    }
+    unsafe fn hush_one(&mut self, track: usize, until: i64) -> Result<()> {
+        if self.paused.is_some() { return Ok(()); }
+        let until = self.end.map_or(until, |e| until.min(e)); // a part that is ending gets nothing past its end
+        let missing = (until - self.from) * self.rate / SECOND - self.tracks[track].samples;
+        if missing > 0 { self.put(track, &vec![0.0; missing as usize * 2])?; }
         Ok(())
     }
 
-    unsafe fn hear(&mut self, at: i64, x: &[f32]) -> Result<()> {
-        let first = (at - self.from) * self.rate / SECOND;
-        let off = first - self.samples;
+    unsafe fn hear(&mut self, track: usize, at: i64, x: &[f32]) -> Result<()> {
+        if self.paused.is_some() || track >= self.tracks.len() { return Ok(()); }
+        let (samples, fresh) = (self.tracks[track].samples, self.tracks[track].fresh);
+        let off = (at - self.from) * self.rate / SECOND - samples;
         let slack = self.rate * 3 / 100;
-        if off > slack || (self.samples == 0 && off > 0) { self.hush(at)?; }
-        let skip = if off < -slack || self.samples == 0 { (-off).max(0) as usize * 2 } else { 0 };
-        if skip < x.len() { self.write_sound(&x[skip..])?; }
-        Ok(())
+        if off > slack || (fresh && off > 0) { self.hush_one(track, at)?; }
+        let skip = if off < -slack || fresh { (-off).max(0) as usize * 2 } else { 0 };
+        if skip >= x.len() { return Ok(()); }
+        self.tracks[track].fresh = false;
+        // 5 ms ramps where a part begins and ends, so the joins do not click.
+        let (first, part, ramp) = (self.tracks[track].samples, self.tracks[track].part, self.rate / 200);
+        let limit = self.end.map_or(i64::MAX, |e| (e - self.from) * self.rate / SECOND);
+        let mut x = x[skip..].to_vec();
+        x.truncate((limit - first).max(0).min(x.len() as i64 / 2) as usize * 2);
+        for (i, s) in x.iter_mut().enumerate() {
+            let at = first + i as i64 / 2;
+            let edge = (at - part).min(limit - at);
+            if edge < ramp { *s *= edge as f32 / ramp as f32; }
+        }
+        self.put(track, &x)
+    }
+
+    unsafe fn pause(&mut self, cap: &Capture, end: i64) -> Result<f64> {
+        self.fill(cap, end)?;
+        self.hush(end)?;
+        self.end = None;
+        self.paused = Some(end);
+        Ok(self.frames as f64 / FPS as f64)
+    }
+    /// The time in between never happened: the next part starts right after the last one.
+    unsafe fn resume(&mut self, cap: &Capture) {
+        let Some(at) = self.paused.take() else { return };
+        self.from += now() - at;
+        for t in &mut self.tracks { t.part = t.samples; t.fresh = true; }
+        if self.kind != Kind::Full {
+            let r = *cap.region.lock().unwrap();
+            let (w, h) = (self.crop.right - self.crop.left, self.crop.bottom - self.crop.top);
+            let left = if self.kind == Kind::Wide { 0 } else { ((r.x * cap.width as f64).round().max(0.0) as u32).min(cap.width - w) };
+            let top = ((r.y * cap.height as f64).round().max(0.0) as u32).min(cap.height - h);
+            self.crop = D3D11_BOX { left, top, front: 0, right: left + w, bottom: top + h, back: 1 };
+        }
     }
 
     unsafe fn finish(self) -> Result<f64> {
         self.writer.Finalize()?;
-        self.wav.finish()?;
+        for t in self.tracks { if let Some(w) = t.wav { w.finish()?; } }
         Ok(self.frames as f64 / FPS as f64)
+    }
+    unsafe fn discard(self) {
+        let (place, full) = (self.place.clone(), self.kind == Kind::Full);
+        let _ = self.finish();
+        let _ = if full { std::fs::remove_file(place) } else { std::fs::remove_dir_all(place) };
     }
 }
 
@@ -303,11 +411,11 @@ struct Capture {
     context: ID3D11DeviceContext, manager: IMFDXGIDeviceManager,
     current: ID3D11Texture2D, staging: Option<(ID3D11Texture2D, u32, u32)>, device: ID3D11Device,
     width: u32, height: u32, item: GraphicsCaptureItem, frames: Direct3D11CaptureFramePool, session: GraphicsCaptureSession,
-    sound: Sound, region: Arc<Mutex<Region>>, live: Arc<Mutex<Live>>,
+    sound: Sound, mic: Option<Sound>, region: Arc<Mutex<Region>>, live: Arc<Mutex<Live>>,
 }
 
 impl Capture {
-    unsafe fn open(monitor: HMONITOR, region: Arc<Mutex<Region>>, live: Arc<Mutex<Live>>) -> Result<Capture> {
+    unsafe fn open(monitor: HMONITOR, region: Arc<Mutex<Region>>, live: Arc<Mutex<Live>>, mic: Option<String>) -> Result<Capture> {
         let (mut device, mut context) = (None, None);
         D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
         let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.unwrap(), context.unwrap());
@@ -328,9 +436,13 @@ impl Capture {
 
         let (width, height) = (size.Width as u32, size.Height as u32);
         let current = Self::texture(&device, width, height, D3D11_USAGE_DEFAULT, 0)?;
-        let sound = Sound::open()?;
+        let sound = Sound::system()?;
+        let mic = match mic {
+            Some(id) => Some(Sound::microphone(&id, sound.rate).map_err(|e| windows::core::Error::new(e.code(), format!("The microphone could not be opened ({}). Pick another one, or allow microphone access in Windows Settings > Privacy.", e.message())))?),
+            None => None,
+        };
         live.lock().unwrap().info = format!("{width}x{height}; {}", sound.info);
-        Ok(Capture { context, manager, current, staging: None, device, width, height, item, frames, session, sound, region, live })
+        Ok(Capture { context, manager, current, staging: None, device, width, height, item, frames, session, sound, mic, region, live })
     }
 
     unsafe fn texture(device: &ID3D11Device, w: u32, h: u32, usage: D3D11_USAGE, cpu: u32) -> Result<ID3D11Texture2D> {
@@ -349,7 +461,9 @@ impl Capture {
     }
 
     unsafe fn preview(&mut self) -> Result<()> {
-        let b = self.crop(*self.region.lock().unwrap());
+        let full = self.live.lock().unwrap().full;
+        let b = self.crop(if full { Region { x: 0.0, y: 0.0, w: 1.0, h: 1.0 } } else { *self.region.lock().unwrap() });
+        let (pw, ph) = if full { (320, (320 * self.height / self.width) as usize & !1) } else { (180, 320) };
         let (w, h) = (b.right - b.left, b.bottom - b.top);
         if !matches!(self.staging, Some((_, a, c)) if a == w && c == h) {
             self.staging = Some((Self::texture(&self.device, w, h, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0 as u32)?, w, h));
@@ -358,25 +472,58 @@ impl Capture {
         self.context.CopySubresourceRegion(t, 0, 0, 0, 0, &self.current, 0, Some(&b));
         let mut m = D3D11_MAPPED_SUBRESOURCE::default();
         self.context.Map(t, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
-        let mut out = Vec::with_capacity(PREVIEW.0 * PREVIEW.1 * 4);
-        for y in 0..PREVIEW.1 {
-            let row = (m.pData as *const u8).add(y * h as usize / PREVIEW.1 * m.RowPitch as usize);
-            for x in 0..PREVIEW.0 {
-                let p = row.add((x * w as usize / PREVIEW.0).min(w as usize - 2) * 4);
-                let mix = |c: usize| ((*p.add(c) as u16 + *p.add(c + 4 * (w > 180) as usize) as u16) / 2) as u8;
+        let mut out = Vec::with_capacity(pw * ph * 4);
+        for y in 0..ph {
+            let row = (m.pData as *const u8).add(y * h as usize / ph * m.RowPitch as usize);
+            for x in 0..pw {
+                let p = row.add((x * w as usize / pw).min(w as usize - 2) * 4);
+                let mix = |c: usize| ((*p.add(c) as u16 + *p.add(c + 4 * (w as usize > pw) as usize) as u16) / 2) as u8;
                 out.extend_from_slice(&[mix(2), mix(1), mix(0), 255]);
             }
         }
         self.context.Unmap(t, 0);
         let mut live = self.live.lock().unwrap();
         live.pixels = out;
+        live.size = (pw as u32, ph as u32);
         live.wanted = false;
         Ok(())
     }
 
+    /// Everything that is waiting, for every recording.
+    unsafe fn listen(&mut self, jobs: &mut [Job], peaks: &mut [VecDeque<(i64, f32)>; 2]) -> Result<()> {
+        let mut heard = vec![(0, self.sound.read()?)];
+        // A microphone that gets unplugged leaves silence, not a lost recording.
+        match self.mic.as_ref().map(|m| m.read()) { Some(Ok(v)) => heard.push((1, v)), Some(Err(_)) => self.mic = None, None => {} }
+        for (track, packets) in heard {
+            for (at, x) in packets {
+                for j in jobs.iter_mut() { j.hear(track, at, &x)?; }
+                peaks[track].push_back((at, x.iter().fold(0.0, |m, v| m.max(v.abs()))));
+            }
+        }
+        Ok(())
+    }
+
+    /// Ends a part 50 ms from now: Windows hands over sound a little ahead of time, so an end right now would
+    /// come too late to cut and fade it.
+    unsafe fn wind_down(&mut self, jobs: &mut [Job], i: usize, peaks: &mut [VecDeque<(i64, f32)>; 2]) -> Result<f64> {
+        let end = now() + SECOND / 20;
+        jobs[i].end = Some(end);
+        while now() < end + SECOND / 25 { self.listen(jobs, peaks)?; std::thread::sleep(Duration::from_millis(5)); }
+        self.listen(jobs, peaks)?;
+        jobs[i].pause(self, end)
+    }
+
     unsafe fn run(&mut self, rx: Receiver<Cmd>) -> Result<()> {
         let mut jobs: Vec<Job> = vec![];
-        let mut peaks: VecDeque<(i64, f32)> = VecDeque::new();
+        let end = self.cycle(rx, &mut jobs);
+        // A long recording is worth keeping whatever ended the capture.
+        for j in jobs { if j.kind == Kind::Full { let _ = j.finish(); } else { j.discard(); } }
+        end
+    }
+
+    unsafe fn cycle(&mut self, rx: Receiver<Cmd>, jobs: &mut Vec<Job>) -> Result<()> {
+        let mut peaks: [VecDeque<(i64, f32)>; 2] = Default::default();
+        let mut shown: Option<Region> = None; // what the last preview showed; None when the picture has changed since
         let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = closed.clone();
         self.item.Closed(&TypedEventHandler::new(move |_, _| { flag.store(true, std::sync::atomic::Ordering::Relaxed); Ok(()) }))?;
@@ -385,49 +532,43 @@ impl Capture {
             // Pictures: until a new one arrives, every slot shows the one before it.
             while let Ok(frame) = self.frames.TryGetNextFrame() {
                 let at = frame.SystemRelativeTime()?.Duration;
-                for j in &mut jobs { j.fill(self, at)?; }
+                for j in jobs.iter_mut() { j.fill(self, at)?; }
                 let texture: ID3D11Texture2D = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()?;
                 self.context.CopySubresourceRegion(&self.current, 0, 0, 0, 0, &texture, 0, None);
                 let _ = frame.Close();
+                shown = None;
             }
-            for (at, x) in self.sound.read()? {
-                for j in &mut jobs { j.hear(at, &x)?; }
-                peaks.push_back((at, x.iter().fold(0.0, |m, v| m.max(v.abs()))));
-            }
+            self.listen(jobs, &mut peaks)?;
             let t = now();
-            for j in &mut jobs { j.fill(self, t - LATE)?; j.hush(t - LATE)?; }
-            while peaks.front().is_some_and(|p| p.0 < t - SECOND / 10) { peaks.pop_front(); }
-            let wanted = { let mut l = self.live.lock().unwrap(); l.peak = peaks.iter().fold(0.0, |m, p| m.max(p.1)); l.wanted };
-            if wanted { self.preview()?; }
+            for j in jobs.iter_mut() { j.fill(self, t - LATE)?; j.hush(t - LATE)?; }
+            for p in &mut peaks { while p.front().is_some_and(|p| p.0 < t - SECOND / 10) { p.pop_front(); } }
+            let top = |p: &VecDeque<(i64, f32)>| p.iter().fold(0.0f32, |m, p| m.max(p.1));
+            let wanted = { let mut l = self.live.lock().unwrap(); l.peak = top(&peaks[0]); l.mic = top(&peaks[1]); l.wanted };
+            if wanted {
+                let r = *self.region.lock().unwrap();
+                if shown == Some(r) { self.live.lock().unwrap().wanted = false; } else { self.preview()?; shown = Some(r); }
+            }
 
             match rx.try_recv() {
-                Ok(Cmd::Start { id, dir, wide, reply }) => {
-                    let _ = reply.send(Job::start(self, id, dir, wide).map(|j| jobs.push(j)).map_err(|e| e.message()));
+                Ok(Cmd::Start { id, place, kind, reply }) => {
+                    let _ = reply.send(Job::start(self, id, place, kind).map(|j| jobs.push(j)).map_err(|e| e.message()));
                 }
+                Ok(Cmd::Pause { id, reply }) => if let Some(i) = jobs.iter().position(|j| j.id == id) {
+                    if jobs[i].paused.is_some() { let _ = reply.send(Ok(jobs[i].frames as f64 / FPS as f64)); continue; }
+                    let _ = reply.send(self.wind_down(jobs, i, &mut peaks).map_err(|e| e.message()));
+                },
+                Ok(Cmd::Resume { id, reply }) => if let Some(i) = jobs.iter().position(|j| j.id == id) {
+                    jobs[i].resume(self);
+                    let _ = reply.send(Ok(()));
+                },
                 Ok(Cmd::Stop { id, reply }) => if let Some(i) = jobs.iter().position(|j| j.id == id) {
-                    // Let sound that is still in Windows' buffer arrive first.
-                    let mut j = jobs.remove(i);
-                    let end = now();
-                    std::thread::sleep(Duration::from_millis(40));
-                    let done = (|| {
-                        for (at, x) in self.sound.read()? { if at < end { j.hear(at, &x)?; } for o in &mut jobs { o.hear(at, &x)?; } }
-                        j.fill(self, end)?;
-                        j.hush(end)?;
-                        j.finish()
-                    })();
-                    let _ = reply.send(done.map_err(|e| e.message()));
+                    if jobs[i].paused.is_none() { self.wind_down(jobs, i, &mut peaks)?; }
+                    let _ = reply.send(jobs.remove(i).finish().map_err(|e| e.message()));
                 },
-                Ok(Cmd::Cancel(id)) => if let Some(i) = jobs.iter().position(|j| j.id == id) {
-                    let j = jobs.remove(i);
-                    let dir = j.dir.clone();
-                    let _ = j.finish();
-                    let _ = std::fs::remove_dir_all(dir);
-                },
-                Ok(Cmd::Quit) | Err(TryRecvError::Disconnected) => {
-                    for j in jobs.drain(..) { let dir = j.dir.clone(); let _ = j.finish(); let _ = std::fs::remove_dir_all(dir); }
-                    return Ok(());
-                }
-                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(2)),
+                Ok(Cmd::Cancel(id)) => if let Some(i) = jobs.iter().position(|j| j.id == id) { jobs.remove(i).discard(); },
+                Ok(Cmd::Quit) | Err(TryRecvError::Disconnected) => return Ok(()),
+                // Nothing is written while idle, so there is no need to look as often.
+                Err(TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(if jobs.iter().any(|j| j.paused.is_none()) { 2 } else { 10 })),
             }
         }
     }

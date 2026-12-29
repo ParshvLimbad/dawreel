@@ -57,6 +57,75 @@ export function beatPhase(onset, bpm) {
   return phase / HOP;
 }
 
+// In-place radix-2 FFT.
+export function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let k = n >> 1;
+    for (; j & k; k >>= 1) j ^= k;
+    j ^= k;
+    if (i < j) { let q = re[i]; re[i] = re[j]; re[j] = q; q = im[i]; im[i] = im[j]; im[j] = q; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1, ang = (-2 * Math.PI) / len;
+    for (let k = 0; k < half; k++) {
+      const c = Math.cos(ang * k), s = Math.sin(ang * k);
+      for (let i = k; i < n; i += len) {
+        const a = re[i + half] * c - im[i + half] * s, b = re[i + half] * s + im[i + half] * c;
+        re[i + half] = re[i] - a; im[i + half] = im[i] - b; re[i] += a; im[i] += b;
+      }
+    }
+  }
+}
+
+/* ---------- key ---------- */
+
+export const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+// How much each scale step tends to sound in major and minor music (Krumhansl and Kessler).
+const PROFILES = {
+  major: [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+  minor: [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
+};
+function likeness(a, b, shift) {
+  const ma = a.reduce((s, v) => s + v) / 12, mb = b.reduce((s, v) => s + v) / 12;
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < 12; i++) { const x = a[(i + shift) % 12] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
+  return ab / Math.sqrt(aa * bb || 1);
+}
+// Adds up which notes ring out over the whole take and finds the scale that fits best. '' if nothing does.
+export function findKey(samples, rate) {
+  const n = 16384, seconds = samples.length / rate, step = Math.max(0.35, seconds / 180), chroma = new Float64Array(12);
+  const re = new Float32Array(n), im = new Float32Array(n), mag = new Float32Array(n / 2);
+  const lo = Math.floor((100 * n) / rate), hi = Math.ceil((2000 * n) / rate);
+  for (let t = 0; t + n / rate <= Math.max(seconds, n / rate); t += step) {
+    const from = Math.floor(t * rate);
+    for (let i = 0; i < n; i++) { re[i] = (samples[from + i] || 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)); im[i] = 0; }
+    fft(re, im);
+    let top = 0;
+    for (let i = lo - 1; i <= hi + 1; i++) { mag[i] = Math.hypot(re[i], im[i]); if (mag[i] > top) top = mag[i]; }
+    if (top < 1) continue;
+    const one = new Float64Array(12);
+    let sum = 0;
+    for (let i = lo; i <= hi; i++) {
+      if (mag[i] < top * 0.03 || mag[i] < mag[i - 1] || mag[i] < mag[i + 1]) continue; // only clear peaks: drums and noise have few
+      const d = mag[i - 1] - 2 * mag[i] + mag[i + 1], at = i + (d ? (0.5 * (mag[i - 1] - mag[i + 1])) / d : 0);
+      const note = 69 + 12 * Math.log2((at * rate) / n / 440), near = Math.round(note);
+      if (Math.abs(note - near) > 0.35) continue;
+      const w = Math.sqrt(mag[i]);
+      one[((near % 12) + 12) % 12] += w; sum += w;
+    }
+    if (sum) for (let i = 0; i < 12; i++) chroma[i] += one[i] / sum;
+  }
+  let best = 0.45, key = '';
+  for (const [mode, p] of Object.entries(PROFILES)) for (let k = 0; k < 12; k++) { const m = likeness([...chroma], p, k); if (m > best) { best = m; key = `${NOTES[k]} ${mode}`; } }
+  return key;
+}
+// Slowing down or speeding up moves the key too.
+export function shiftKey(key, speed) {
+  const [note, ...rest] = key.split(' '), i = NOTES.indexOf(note);
+  return i < 0 ? key : [NOTES[(i + Math.round(12 * Math.log2(speed)) + 120) % 12], ...rest].join(' ');
+}
+
 export const kickAt = (audio, t) => audio.kick?.[Math.max(0, Math.round(t * HOP))] || 0;
 
 // Start of the loudest stretch of the given length.
@@ -87,22 +156,28 @@ export function soundChain(ac, input, output) {
   input.connect(verb).connect(wet).connect(out);
   return {
     out,
-    set(edit, peak) {
+    set(edit, peak, voice = false) {
       dry.gain.value = levelFor(edit, peak) * (1 - edit.reverb * 0.35);
       wet.gain.value = levelFor(edit, peak) * edit.reverb * 0.9;
       out.disconnect();
       // The limiter delays sound slightly, so it only joins in when something can actually clip.
-      if (edit.reverb > 0 || levelFor(edit, peak) * peak > 1) out.connect(limit).connect(output); else { limit.disconnect(); out.connect(output); }
+      if (voice || edit.reverb > 0 || levelFor(edit, peak) * peak > 1) out.connect(limit).connect(output); else { limit.disconnect(); out.connect(output); }
     },
   };
 }
 
-export async function renderSound(buffer, edit, peak) {
+export async function renderSound(buffer, edit, peak, voice = null) {
   const rate = 48000, seconds = (edit.end - edit.start) / edit.speed, len = Math.max(1, Math.round(seconds * rate));
   const ac = new OfflineAudioContext(2, len, rate), src = ac.createBufferSource();
   src.buffer = buffer; src.playbackRate.value = edit.speed;
   const chain = soundChain(ac, src, ac.destination);
-  chain.set(edit, peak);
+  chain.set(edit, peak, !!voice);
+  if (voice) {
+    const v = ac.createBufferSource(), level = ac.createGain();
+    v.buffer = voice; v.playbackRate.value = edit.speed; level.gain.value = edit.voice;
+    v.connect(level).connect(chain.out);
+    v.start(0, edit.start, edit.end - edit.start);
+  }
   const g = chain.out.gain, fi = Math.max(0.008, Math.min(edit.fadeIn, seconds / 2)), fo = Math.max(0.008, Math.min(edit.fadeOut, seconds / 2)); // 8 ms avoids clicks at the cuts
   g.setValueAtTime(0, 0); g.linearRampToValueAtTime(1, fi);
   g.setValueAtTime(1, Math.max(fi, seconds - fo)); g.linearRampToValueAtTime(0, seconds);

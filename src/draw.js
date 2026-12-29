@@ -1,12 +1,12 @@
 // One drawing routine for both the preview and the export, so what you see is what you get.
 import { kickAt } from './sound.js';
 import { lineAt } from './follow.js';
+import { bands, visualizer, BARS } from './visuals.js';
 
 export const FORMATS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 export const LOOKS = ['None', 'Film', 'Mono', 'VHS', 'CRT', 'Leak', 'Dream', 'Neon', 'Pixel', 'Glitch'];
 export const STYLES = ['Outline', 'Plain', 'Dark box', 'Light box'];
 export const MOVES = ['None', 'Pop', 'Fade', 'Slide', 'Type'];
-export const VIZ = ['Ring', 'Bars', 'Scope'];
 let W = 1080, H = 1920; // set per frame from the target canvas
 
 const make = (w, h) => new OffscreenCanvas(w, h);
@@ -133,86 +133,6 @@ function glow(ctx, amount) {
   ctx.restore();
 }
 
-/* ---------- audio-reactive picture ---------- */
-
-const N = 2048, BARS = 40;
-// Level of log-spaced bands around time t, computed from the samples so export is deterministic.
-export function bands(samples, rate, t) {
-  const re = new Float32Array(N), im = new Float32Array(N), start = Math.round(t * rate) - N / 2;
-  for (let i = 0; i < N; i++) {
-    let j = 0;
-    for (let b = 1, k = N >> 1; k; b <<= 1, k >>= 1) if (i & b) j |= k;
-    re[j] = (samples[start + i] || 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
-  }
-  for (let len = 2; len <= N; len <<= 1) {
-    const half = len >> 1, ang = (-2 * Math.PI) / len;
-    for (let k = 0; k < half; k++) {
-      const c = Math.cos(ang * k), s = Math.sin(ang * k);
-      for (let i = k; i < N; i += len) {
-        const a = re[i + half] * c - im[i + half] * s, b = re[i + half] * s + im[i + half] * c;
-        re[i + half] = re[i] - a; im[i + half] = im[i] - b; re[i] += a; im[i] += b;
-      }
-    }
-  }
-  const out = new Float32Array(BARS);
-  for (let b = 0; b < BARS; b++) {
-    const lo = Math.max(1, Math.floor((40 * 300 ** (b / BARS) * N) / rate));
-    const hi = Math.max(lo + 1, Math.floor((40 * 300 ** ((b + 1) / BARS) * N) / rate));
-    let m = 0;
-    for (let i = lo; i < hi && i < N / 2; i++) m = Math.max(m, Math.hypot(re[i], im[i]));
-    const db = 20 * Math.log10(m / (N / 4) + 1e-6) + b * 0.45; // tilt up the highs
-    out[b] = Math.min(1, Math.max(0, (db + 62) / 56));
-  }
-  return out;
-}
-
-function visualizer(ctx, audio, t, edit, art) {
-  const v = bands(audio.samples, audio.rate, t), kick = kickAt(audio, t), color = edit.accent;
-  ctx.fillStyle = '#0b0e09';
-  ctx.fillRect(0, 0, W, H);
-  if (art) { // cover art doubles as a soft backdrop
-    sctx.filter = 'blur(14px) brightness(0.45)';
-    fill(sctx, art, art.width, art.height, small.width, small.height, 1.2);
-    sctx.filter = 'none';
-    ctx.drawImage(small, 0, 0, W, H);
-  }
-  const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 900);
-  g.addColorStop(0, color); g.addColorStop(1, 'transparent');
-  ctx.save(); ctx.globalAlpha = 0.06 + kick * 0.22; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
-  const wave = (width, height, points, step) => {
-    const s0 = Math.round(t * audio.rate) - (points * step) / 2;
-    ctx.beginPath();
-    for (let i = 0; i <= points; i++) { const x = (i / points - 0.5) * width, y = (audio.samples[s0 + i * step] || 0) * height; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    ctx.stroke();
-  };
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = color;
-  if (edit.viz === 'Bars') {
-    const gap = (W * 0.86) / BARS, top = Math.min(H * 0.3, 520);
-    ctx.lineWidth = gap * 0.6;
-    for (let i = 0; i < BARS; i++) { const x = (i - (BARS - 1) / 2) * gap, y = 6 + v[i] * top; ctx.beginPath(); ctx.moveTo(x, -y); ctx.lineTo(x, y); ctx.stroke(); }
-  } else if (edit.viz === 'Scope') {
-    ctx.shadowColor = color; ctx.shadowBlur = 40; ctx.lineWidth = 8;
-    wave(W * 0.9, Math.min(H * 0.4, 600), 480, 4);
-  } else {
-    const r = 215 + kick * 45;
-    ctx.lineWidth = 13;
-    for (let i = 0; i < BARS * 2; i++) {
-      const b = i < BARS ? i : BARS * 2 - 1 - i;
-      ctx.save();
-      ctx.rotate(((i + 0.5) / (BARS * 2)) * Math.PI * 2 + Math.PI);
-      ctx.globalAlpha = 0.45 + v[b] * 0.55;
-      ctx.beginPath(); ctx.moveTo(0, -r - 24); ctx.lineTo(0, -r - 26 - v[b] * 250); ctx.stroke();
-      ctx.restore();
-    }
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
-    if (art) { ctx.clip(); ctx.rotate(t * 0.35); ctx.translate(-r, -r); fill(ctx, art, art.width, art.height, r * 2, r * 2); }
-    else { ctx.fill(); ctx.strokeStyle = '#14180a'; ctx.lineWidth = 9; wave(r * 1.3, r * 0.6, 120, 8); }
-  }
-  ctx.restore();
-}
-
 /* ---------- text ---------- */
 
 function wrap(ctx, text, max) {
@@ -289,11 +209,11 @@ function whole(ctx, src, sw, sh, sx) {
   ctx.drawImage(src, sx, 0, sw, sh, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
 }
 
-// Full-width takes carry a strip: which slice the frame showed. Following slides that slice with the playhead.
+// Full-width takes carry a strip: which slice the frame showed, which can differ between parts. Following slides that slice with the playhead.
 export function slice(strip, edit, t, pw) {
   if (!strip) return [0, pw];
   const sw = strip.w * pw;
-  const sx = edit.follow && edit.line ? lineAt(edit.line, t) * pw - edit.linePos * sw : strip.x * pw;
+  const sx = edit.follow && edit.line ? lineAt(edit.line, t) * pw - edit.linePos * sw : (strip.cuts?.findLast((c) => c.t <= t + 1e-3)?.x ?? strip.x) * pw;
   return [Math.min(pw - sw, Math.max(0, sx)), sw];
 }
 

@@ -16,9 +16,18 @@ Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/release
 ## Features
 
 ### Record your DAW
-Drag the frame over your playlist and record picture and sound together. An optional 3 or 5 second countdown gives you time to get to the play button.
+Drag the frame over your playlist and record picture and sound together. An optional 3 or 5 second countdown gives you time to get to the play button. Record, Pause and the timer sit on the frame itself.
 
 ![Countdown, then recording FL Studio](docs/demo/record.gif)
+
+### Record in parts
+Press **Pause** (`Ctrl+Shift+F8`), move the frame somewhere else, and press **Record more**: it all becomes one reel, with no gap. **Undo part** drops the last part if it went wrong.
+
+### Your voice
+Pick a microphone and talk over the beat. Your voice is kept on its own track, so you can change its volume, or mute it, after recording. Use headphones, or the microphone also picks up the beat.
+
+### Whole screen
+Switch from **Reel** to **Whole screen** for tutorials and long sessions, up to 3 hours. It goes straight into a normal MP4 in `Videos\DawReel`, with your voice mixed in.
 
 ### Instant replay
 Turn it on and `Ctrl+Shift+F10` saves the last 30 seconds, after the good moment already happened.
@@ -39,9 +48,9 @@ Slowed, sped up, reverb, volume, fades, and a full-level boost for quiet recordi
 ![Slowed and reverb controls](docs/demo/sound.gif)
 
 ### Visualizer
-Ring, Bars or Scope, with your own cover art. You can also put your own video under the beat.
+Ten pictures that move with your sound: Ring, Bars, Scope, Vinyl, Cassette, Speakers, Skyline, Ridges, Piano and Card. Add a title, artist and cover art; DawReel finds the BPM and the key for you (check the key by ear). You can also put your own video under the beat.
 
-![Three visualizers and cover art](docs/demo/visualizer.gif)
+![Eight of the ten visualizers](docs/demo/visualizer.gif)
 
 ### Looks
 Film, Mono, VHS, CRT, Leak, Dream, Neon, Pixel and Glitch, plus glow.
@@ -73,6 +82,9 @@ Progress bar, live waveform, accent color, and your @handle on every reel.
 
 ![Exporting a reel](docs/demo/export.gif)
 
+### Send to phone
+Press **Send to phone** and scan the QR code. The reel goes straight from your PC to your phone over your own Wi-Fi: no account, no cable, no upload. Only that one file is shared, under a random address, and sharing stops when you close the window or after 10 minutes.
+
 Every take is kept, so you can reopen and re-export it later.
 
 ## Good to know
@@ -80,7 +92,8 @@ Every take is kept, so you can reopen and re-export it later.
 - It records everything Windows plays, so mute other apps.
 - **"No sound yet" while your DAW is playing?** Some ASIO drivers bypass Windows audio. Switch the DAW to a Windows output (in FL Studio: Options > Audio settings > *FL Studio ASIO* or *Primary Sound Driver*).
 - Follow playhead can only scroll through what is visible on your screen, so zoom your playlist until the part you want fits.
-- A take can be up to 3 minutes long.
+- A reel recording can be up to 3 minutes long, a whole-screen one up to 3 hours. A whole-screen recording is only finished when you press Stop, so it is lost if the PC loses power.
+- **Phone can't open the page?** Both devices need the same Wi-Fi (guest networks often block this), and Windows Firewall has to allow DawReel the first time it asks. A hotspot from your phone works too.
 - DawReel's own windows are hidden from screen capture. Start it with `--visible` if you want to film DawReel itself.
 - It needs the WebView2 runtime. Windows 11 has it; on Windows 10 you may have to [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 - The exe is not code signed, so Windows SmartScreen may warn on first start.
