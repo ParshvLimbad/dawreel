@@ -413,7 +413,7 @@ fn main() {
                 let w = WebviewWindowBuilder::new(app, name, WebviewUrl::App(url.into()));
                 if let Some(d) = &own { w.data_directory(d.clone()) } else { w }
                 .initialization_script(format!("window.__MAC = {};\n{}", cfg!(target_os = "macos"), include_str!("../bridge.js")))
-                    .accept_first_mouse(true).visible_on_all_workspaces(cfg!(target_os = "macos"))
+                    .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled).accept_first_mouse(true).visible_on_all_workspaces(cfg!(target_os = "macos"))
                 .decorations(false).resizable(false).always_on_top(true).content_protected(!visible)
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
             };
