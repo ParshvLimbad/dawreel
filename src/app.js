@@ -1,3 +1,4 @@
+import { findUpdate } from './update.js';
 import './aac.js';
 import {
   Output, Mp4OutputFormat, BufferTarget,
@@ -683,6 +684,7 @@ function wire() {
   $('follow').onchange = (e) => { localStorage.follow = e.target.checked ? '1' : '0'; startReplay(); };
   $('countdown').value = localStorage.countdown || '0';
   $('countdown').onchange = (e) => { localStorage.countdown = e.target.value; };
+  $('update').onclick = () => daw.call('update-open');
   $('min').onclick = () => daw.call('win-min');
   $('close').onclick = async () => { if (busy || rec) { note('Stop the recording first.'); return; } await saveEdit(); daw.call('win-close'); };
   $('back').onclick = closeEditor;
@@ -757,6 +759,7 @@ async function init() {
   region = await daw.call('region-get');
   await Promise.all([listReels(), listDisplays(), listMicrophones()]);
   showMode();
+  findUpdate(await daw.call('app-version'), daw.mac).then((v) => { $('update').hidden = !v; $('update').title = `DawReel ${v} is out. Opens the download page.`; });
   await daw.call('start-capture');
 }
 

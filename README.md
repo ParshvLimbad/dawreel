@@ -6,7 +6,7 @@ Record a vertical slice of your DAW with its sound, then turn it into a 9:16 ree
 
 ## Use it
 
-Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/releases/latest). No install needed.
+Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/releases/latest). No install needed. When a newer version comes out, DawReel shows an **Update available** button. To know that, it asks GitHub for the latest version number when it opens; nothing about you or your recordings is sent.
 
 1. Open your project in your DAW, then start DawReel.
 2. Drag the green frame over the part you want. The DAW stays clickable through it.
