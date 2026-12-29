@@ -114,7 +114,7 @@ export async function trackPlayhead(
       await new Promise((r) => setTimeout(r));
     }
   }
-  return smooth(found, width);
+  return sanitizeLine(smooth(found, width));
 }
 
 function smooth(raw: Float32Array, width: number): number[] {
@@ -173,6 +173,103 @@ function smooth(raw: Float32Array, width: number): number[] {
     if (!Number.isNaN(v)) hold = v;
     return Math.round((hold / width) * 1e6) / 1e6;
   });
+}
+
+/**
+ * Removes false playhead jumps caused by scrolling clip/pattern edges moving right-to-left
+ * (e.g. FL Studio continuous scrolling where the real playhead stays pinned while clips scroll)
+ * and brief off-track spikes that jump away and return.
+ */
+export function sanitizeLine(line: number[]): number[] {
+  if (line.length < 12) return line;
+  const maxJump = 0.025;
+  const segments: Array<{ start: number; end: number; slope: number; median: number }> = [];
+
+  let segStart = 0;
+  for (let i = 1; i <= line.length; i++) {
+    const broke = i === line.length || Math.abs(line[i] - line[i - 1]) > maxJump;
+    if (broke) {
+      const seg = line.slice(segStart, i);
+      const lenSec = Math.max(1 / LINE_FPS, (seg.length - 1) / LINE_FPS);
+      // Least-squares slope in fraction-of-width per second
+      let sx = 0;
+      let sy = 0;
+      let xx = 0;
+      let xy = 0;
+      for (let k = 0; k < seg.length; k++) {
+        const t = k / LINE_FPS;
+        sx += t;
+        sy += seg[k];
+        xx += t * t;
+        xy += t * seg[k];
+      }
+      const n = seg.length;
+      const den = n * xx - sx * sx;
+      const slope = n >= 4 && den > 1e-9 ? (n * xy - sx * sy) / den : (seg[seg.length - 1] - seg[0]) / lenSec;
+      const sorted = [...seg].sort((a, b) => a - b);
+      segments.push({
+        start: segStart,
+        end: i - 1,
+        slope,
+        median: sorted[sorted.length >> 1],
+      });
+      segStart = i;
+    }
+  }
+
+  // Real playheads either stay still (continuous scroll) or move left-to-right (slope >= 0).
+  // Any sustained right-to-left drift faster than -1.8%/s is a scrolling clip or bar edge.
+  const keep = segments.map((s) => s.slope >= -0.018);
+  if (!keep.some(Boolean)) return line;
+
+  // Compute the dominant anchor (weighted median of kept segments) to drop brief outlier blips.
+  const keptVals: number[] = [];
+  segments.forEach((s, idx) => {
+    if (!keep[idx]) return;
+    for (let i = s.start; i <= s.end; i++) keptVals.push(line[i]);
+  });
+  keptVals.sort((a, b) => a - b);
+  const anchor = keptVals[keptVals.length >> 1];
+
+  segments.forEach((s, idx) => {
+    if (!keep[idx]) return;
+    const len = s.end - s.start + 1;
+    // Brief jump (< 1.5s) far (> 6%) from the dominant playhead track → treat as false lock
+    if (len < LINE_FPS * 1.5 && Math.abs(s.median - anchor) > 0.06) {
+      keep[idx] = false;
+    }
+  });
+  if (!keep.some(Boolean)) return line;
+
+  // Also reject any single huge step (> 15%) from the anchor if the segment itself is mostly flat
+  // and shorter than 30% of the recording (likely latched onto a sidebar/divider).
+  segments.forEach((s, idx) => {
+    if (!keep[idx]) return;
+    const len = s.end - s.start + 1;
+    if (Math.abs(s.slope) < 0.005 && Math.abs(s.median - anchor) > 0.15 && len < line.length * 0.3) {
+      keep[idx] = false;
+    }
+  });
+  if (!keep.some(Boolean)) return line;
+
+  // Fill dropped segments cleanly by holding the nearest kept position (prefer previous).
+  const out = new Array<number>(line.length);
+  let lastValid = NaN;
+  segments.forEach((s, idx) => {
+    if (keep[idx]) {
+      for (let i = s.start; i <= s.end; i++) out[i] = line[i];
+      lastValid = line[s.end];
+    } else if (!Number.isNaN(lastValid)) {
+      for (let i = s.start; i <= s.end; i++) out[i] = lastValid;
+    } else {
+      out.fill(NaN, s.start, s.end + 1);
+    }
+  });
+  const firstValid = out.find((v) => !Number.isNaN(v)) ?? anchor;
+  for (let i = 0; i < out.length; i++) {
+    if (Number.isNaN(out[i])) out[i] = firstValid;
+  }
+  return out;
 }
 
 // Playhead position at time t as a fraction of the recording's width.

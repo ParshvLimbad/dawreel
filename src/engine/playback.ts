@@ -12,7 +12,7 @@ import {
   outLength,
 } from './editorHelpers';
 import { renderReel, type ExportOptions } from './exportReel';
-import { trackPlayhead } from './follow';
+import { sanitizeLine, trackPlayhead } from './follow';
 import { findKey, loudest, soundChain, type SoundChain } from './sound';
 import { ipc } from '../lib/ipc';
 import { ensureFontLoaded } from '../lib/googleFonts';
@@ -209,6 +209,9 @@ class PlaybackController {
       const edit: EditState = { ...freshEdit(project.duration), ...(project.edit as Partial<EditState> | undefined) };
       if (edit.bg === 'own') edit.bg = 'screen';
       if (!edit.bpm) edit.bpm = audio.bpm;
+      if (Array.isArray(edit.line) && edit.line.length > 0) {
+        edit.line = sanitizeLine(edit.line);
+      }
 
       // Yield briefly before heavy chroma key scan so skeleton shimmer paints smoothly.
       if (!edit.key) {

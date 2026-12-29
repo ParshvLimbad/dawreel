@@ -1,4 +1,4 @@
-import { Image, Trash2 } from 'lucide-react';
+import { Image, RefreshCw, Trash2 } from 'lucide-react';
 import { useRef } from 'react';
 import { FORMATS } from '../../engine/draw';
 import { playback } from '../../engine/playback';
@@ -157,20 +157,35 @@ export function PictureSection() {
 
       {hasStrip && edit.bg === 'screen' && (
         <div className="gap">
-          <Tooltip label="Lock the playhead horizontally while notes scroll">
-            <label className="check">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={edit.follow}
-                onChange={(e) => {
-                  update({ follow: e.target.checked });
-                  if (e.target.checked && !edit.line) void playback.findLine();
-                }}
-              />
-              Keep playhead in place
-            </label>
-          </Tooltip>
+          <div className="row">
+            <Tooltip label="Lock the playhead horizontally while notes scroll. Turn off if your DAW already uses continuous scrolling.">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={edit.follow}
+                  onChange={(e) => {
+                    update({ follow: e.target.checked });
+                    if (e.target.checked && !edit.line) void playback.findLine();
+                  }}
+                />
+                Keep playhead in place
+              </label>
+            </Tooltip>
+            {edit.follow && (
+              <Tooltip label="Re-run playhead tracking on this recording">
+                <button
+                  type="button"
+                  className="sm"
+                  disabled={busy}
+                  onClick={() => void playback.findLine()}
+                >
+                  <RefreshCw size={12} strokeWidth={2.25} aria-hidden="true" />
+                  Re-track
+                </button>
+              </Tooltip>
+            )}
+          </div>
           <Tooltip label="Horizontal anchor for the playhead">
             <label className="slide">
               Line position
