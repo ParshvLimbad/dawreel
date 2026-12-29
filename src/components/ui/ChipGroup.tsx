@@ -29,17 +29,12 @@ export function ChipGroup<T extends string | number | boolean>({
           <button
             key={String(item.value)}
             type="button"
-            className={on ? 'chip-btn on' : 'chip-btn'}
+            className={on ? 'on' : undefined}
             aria-pressed={on}
             disabled={disabled || item.disabled}
             onClick={() => onChange(item.value)}
           >
-            <Check
-              size={12}
-              strokeWidth={2.5}
-              aria-hidden="true"
-              className="chip-check"
-            />
+            {on && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
             {item.label}
           </button>
         );

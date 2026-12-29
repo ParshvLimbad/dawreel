@@ -170,12 +170,12 @@ export function LookSection() {
             <button
               key={m}
               type="button"
-              className={on ? 'chip-btn on' : 'chip-btn'}
+              className={on ? 'on' : undefined}
               aria-pressed={on}
               disabled={busy}
               onClick={() => toggleMove(m)}
             >
-              <Check size={12} strokeWidth={2.75} aria-hidden="true" className="chip-check" />
+              {on && <Check size={12} strokeWidth={2.75} aria-hidden="true" />}
               {m}
             </button>
           );

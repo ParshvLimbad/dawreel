@@ -345,19 +345,6 @@ p {
 .chips button.on {
   font-weight: 600;
 }
-.chips button.chip-btn {
-  gap: 5px;
-  padding: 6px 9px 6px 6px;
-}
-.chips button.chip-btn .chip-check {
-  opacity: 0;
-  transform: scale(0.7);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-.chips button.chip-btn.on .chip-check {
-  opacity: 1;
-  transform: scale(1);
-}
 
 .slide {
   display: flex;
