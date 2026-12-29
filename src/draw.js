@@ -7,6 +7,8 @@ export const FORMATS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080
 export const LOOKS = ['None', 'Film', 'Mono', 'VHS', 'CRT', 'Leak', 'Dream', 'Neon', 'Pixel', 'Glitch'];
 export const STYLES = ['Outline', 'Plain', 'Dark box', 'Light box'];
 export const MOVES = ['None', 'Pop', 'Fade', 'Slide', 'Type'];
+export const FONTS = ['DM Sans', 'Segoe UI', 'Impact', 'Georgia', 'Consolas'];
+export const WEIGHTS = [[400, 'Regular'], [600, 'Medium'], [700, 'Bold'], [800, 'Extra bold']];
 let W = 1080, H = 1920; // set per frame from the target canvas
 
 const make = (w, h) => new OffscreenCanvas(w, h);
@@ -135,43 +137,134 @@ function glow(ctx, amount) {
 
 /* ---------- text ---------- */
 
-function wrap(ctx, text, max) {
+export function textDefaults(item) {
+  return {
+    x: item.x ?? 0.5,
+    y: item.y ?? 0.18,
+    align: item.align || 'center',
+    maxW: item.maxW ?? 0.84,
+    font: item.font || 'Segoe UI',
+    weight: item.weight ?? 800,
+    lineH: item.lineH ?? 1.22,
+    opacity: item.opacity ?? 1,
+    strokeColor: item.strokeColor || '#000000',
+    strokeW: item.strokeW ?? 0.2,
+    boxColor: item.boxColor || null,
+    boxRadius: item.boxRadius ?? 14,
+    pad: item.pad ?? 28,
+    rotate: item.rotate ?? 0,
+    size: item.size ?? 84,
+    style: item.style || 'Outline',
+    move: item.move || 'None',
+    color: item.color || '#ffffff',
+  };
+}
+
+export function wrapText(ctx, text, max) {
   const out = [];
-  let line = '';
-  for (const word of text.split(/\s+/)) {
-    const next = line ? line + ' ' + word : word;
-    if (line && ctx.measureText(next).width > max) { out.push(line); line = word; } else line = next;
+  for (const para of String(text).replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = para.trim();
+    if (!trimmed) { out.push(''); continue; }
+    let line = '';
+    for (const word of trimmed.split(/\s+/)) {
+      const next = line ? line + ' ' + word : word;
+      if (line && ctx.measureText(next).width > max) { out.push(line); line = word; } else line = next;
+    }
+    if (line) out.push(line);
   }
-  if (line) out.push(line);
   return out;
 }
 
+export function measureTextBox(ctx, item, w = W, h = H) {
+  const d = textDefaults(item);
+  const raw = String(item.text ?? '');
+  const text = raw.trim() ? raw : ' ';
+  const fontSpec = `${d.weight} ${d.size}px "${d.font}", sans-serif`;
+  ctx.save();
+  ctx.font = fontSpec;
+  const maxPx = Math.max(d.size, w * d.maxW);
+  const rows = wrapText(ctx, text, maxPx);
+  const lh = d.size * d.lineH;
+  let widest = 0;
+  for (const r of rows) widest = Math.max(widest, ctx.measureText(r || ' ').width);
+  ctx.restore();
+
+  const isBox = d.style.endsWith('box');
+  const padX = isBox ? d.pad : d.style === 'Outline' ? d.size * d.strokeW * 0.5 : 0;
+  const padY = isBox ? 2 : d.style === 'Outline' ? d.size * d.strokeW * 0.5 : 0;
+  const boxW = Math.max(d.size * 0.6, widest + padX * 2);
+  const boxH = Math.max(lh, rows.length * lh + padY * 2);
+  const ax = d.x * w;
+  const ay = d.y * h;
+  const left = d.align === 'left' ? ax - padX : d.align === 'right' ? ax - widest - padX : ax - boxW / 2;
+  const top = ay - boxH / 2;
+  return {
+    d, fontSpec, rows, lh, widest, padX, padY,
+    ax, ay,
+    left, top, right: left + boxW, bottom: top + boxH,
+    cx: left + boxW / 2, cy: ay,
+    w: boxW, h: boxH,
+  };
+}
+
+export function brandBox(ctx, name, w = W, h = H) {
+  if (!name) return null;
+  ctx.save();
+  ctx.font = '700 40px "Segoe UI", sans-serif';
+  const tw = ctx.measureText(name).width;
+  ctx.restore();
+  const bh = 48, cx = w / 2, cy = h * 0.075;
+  return { left: cx - tw / 2, right: cx + tw / 2, top: cy - bh / 2, bottom: cy + bh / 2, cx, cy, w: tw, h: bh };
+}
+
 export function drawText(ctx, item, age = 9) {
-  if (!item.text.trim()) return;
+  if (!String(item.text ?? '').trim()) return;
+  const m = measureTextBox(ctx, item, W, H);
+  const { d, rows, lh, ax, ay, cx, cy } = m;
   ctx.save();
   const p = Math.min(1, Math.max(0, age / 0.3)), ease = 1 - (1 - p) ** 3;
-  if (item.move === 'Fade') ctx.globalAlpha = p;
-  if (item.move === 'Slide') { ctx.globalAlpha = p; ctx.translate(0, (1 - ease) * 140); }
-  if (item.move === 'Pop') { const k = p < 1 ? ease * (1 + 0.25 * Math.sin(p * Math.PI)) : 1; ctx.translate(W / 2, item.y * H); ctx.scale(k, k); ctx.translate(-W / 2, -item.y * H); }
-  ctx.font = `800 ${item.size}px "Segoe UI", sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  const rows = wrap(ctx, item.text.trim(), W * 0.84), lh = item.size * 1.22;
-  let budget = item.move === 'Type' ? Math.floor(Math.max(0, age) * 22) + 1 : Infinity;
+  ctx.globalAlpha = d.opacity;
+  if (d.move === 'Fade') ctx.globalAlpha *= p;
+  if (d.move === 'Slide') { ctx.globalAlpha *= p; ctx.translate(0, (1 - ease) * 140); }
+  if (d.rotate) { ctx.translate(cx, cy); ctx.rotate((d.rotate * Math.PI) / 180); ctx.translate(-cx, -cy); }
+  if (d.move === 'Pop') {
+    const k = p < 1 ? ease * (1 + 0.25 * Math.sin(p * Math.PI)) : 1;
+    ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-cx, -cy);
+  }
+  ctx.font = m.fontSpec;
+  ctx.textAlign = d.align;
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const isBox = d.style.endsWith('box');
+  let budget = d.move === 'Type' ? Math.floor(Math.max(0, age) * 22) + 1 : Infinity;
   rows.forEach((full, i) => {
     const row = full.slice(0, Math.max(0, budget));
-    budget -= full.length;
+    budget -= full.length + 1;
     if (!row) return;
-    const y = item.y * H + (i - (rows.length - 1) / 2) * lh, w = ctx.measureText(row).width;
-    if (item.style.endsWith('box')) {
-      ctx.fillStyle = item.style === 'Dark box' ? 'rgba(12,14,10,.88)' : '#fff';
-      ctx.beginPath(); ctx.roundRect(W / 2 - w / 2 - 28, y - lh / 2 - 1, w + 56, lh + 2, 14); ctx.fill();
-    } else if (item.style === 'Outline') {
-      ctx.strokeStyle = '#000'; ctx.lineWidth = item.size * 0.2; ctx.strokeText(row, W / 2, y);
-    } else { ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 18; }
-    ctx.fillStyle = item.style === 'Light box' && item.color.toLowerCase() === '#ffffff' ? '#111' : item.color;
-    ctx.fillText(row, W / 2, y);
+    const y = ay + (i - (rows.length - 1) / 2) * lh;
+    const w = ctx.measureText(row).width;
+    const rx = d.align === 'left' ? ax : d.align === 'right' ? ax - w : ax - w / 2;
+    if (isBox) {
+      ctx.fillStyle = d.boxColor || (d.style === 'Dark box' ? 'rgba(12,14,10,.88)' : '#fff');
+      ctx.beginPath(); ctx.roundRect(rx - d.pad, y - lh / 2 - 1, w + d.pad * 2, lh + 2, d.boxRadius); ctx.fill();
+    } else if (d.style === 'Outline') {
+      ctx.strokeStyle = d.strokeColor; ctx.lineWidth = d.size * d.strokeW; ctx.strokeText(row, ax, y);
+    } else {
+      ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 18;
+    }
+    ctx.fillStyle = d.style === 'Light box' && !d.boxColor && d.color.toLowerCase() === '#ffffff' ? '#111' : d.color;
+    ctx.fillText(row, ax, y);
   });
   ctx.restore();
+}
+
+export function drawTexts(ctx, edit, t, hideTextIndex = -1) {
+  resize(ctx.canvas.width, ctx.canvas.height);
+  const rel = (t - edit.start) / edit.speed;
+  edit.texts.forEach((item, i) => {
+    if (i === hideTextIndex) return;
+    if (rel >= item.from - 1e-3 && (item.to == null || rel < item.to)) drawText(ctx, item, rel - item.from);
+  });
 }
 
 /* ---------- extras ---------- */
@@ -218,9 +311,9 @@ export function slice(strip, edit, t, pw) {
 }
 
 // t is clip time; edit.start is where the reel begins. The target canvas decides the size.
-export function drawFrame(ctx, { picture, pw, ph, audio, edit, art, strip, t }) {
+export function drawFrame(ctx, { picture, pw, ph, audio, edit, art, strip, t, hideTextIndex = -1, baseOnly = false }) {
   resize(ctx.canvas.width, ctx.canvas.height);
-  const kick = kickAt(audio, t), rel = (t - edit.start) / edit.speed;
+  const kick = kickAt(audio, t);
   if (edit.bg === 'visual') visualizer(ctx, audio, t, edit, art);
   else if (picture && pw) {
     const [sx, sw] = slice(edit.bg === 'screen' ? strip : null, edit, t, pw);
@@ -240,6 +333,6 @@ export function drawFrame(ctx, { picture, pw, ph, audio, edit, art, strip, t }) 
   glow(ctx, edit.glow);
   if (edit.wave) waveStrip(ctx, audio, t, edit.accent);
   if (edit.brand) brand(ctx, edit.brand);
-  for (const item of edit.texts) if (rel >= item.from - 1e-3 && (item.to == null || rel < item.to)) drawText(ctx, item, rel - item.from);
+  if (!baseOnly) drawTexts(ctx, edit, t, hideTextIndex);
   if (edit.bar) { ctx.fillStyle = edit.accent; ctx.fillRect(0, H - 12, W * Math.min(1, Math.max(0, (t - edit.start) / (edit.end - edit.start))), 12); }
 }

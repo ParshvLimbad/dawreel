@@ -356,6 +356,8 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
             ok
         }
         "win-min" => { panel(&app)?.minimize().map_err(text)?; ok }
+        "win-protect" => { panel(&app)?.set_content_protected(arg.as_bool().unwrap_or(true)).map_err(text)?; ok }
+        "win-top" => { panel(&app)?.set_always_on_top(arg.as_bool().unwrap_or(true)).map_err(text)?; ok }
         "win-close" => { app.exit(0); ok }
         "overlay-hot" => { st.ui.lock().unwrap().hot = serde_json::from_value(arg).map_err(text)?; ok }
         "overlay-press" => { emit(&app, "main", "press", arg); ok }
