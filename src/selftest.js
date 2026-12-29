@@ -1,6 +1,7 @@
 // npm test: checks the analysis, makes a real screen recording, then exports a generated flash+beep clip with every feature.
 import { FORMATS, LOOKS, MOVES } from './draw.js';
 import { LINE_FPS } from './follow.js';
+import { shade } from './filter.js';
 import { VIZ } from './visuals.js';
 import { shiftKey } from './sound.js';
 import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, CanvasSink, canEncodeVideo, canEncodeAudio } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
@@ -83,6 +84,20 @@ export async function run(api) {
       }
       const began = performance.now(), got = api.findKey(x, rate);
       check(`key ${key}`, got === key, { got, ms: Math.round(performance.now() - began) });
+    }
+    // The stand-in for canvas filters has to look like the real thing.
+    if ('filter' in OffscreenCanvasRenderingContext2D.prototype) {
+      const make = () => new OffscreenCanvas(180, 320).getContext('2d', { willReadFrequently: true }), pic = make(), a = make(), b = make();
+      for (let i = 0; i < 60; i++) { pic.fillStyle = `hsl(${i * 47} ${30 + (i % 5) * 15}% ${10 + (i % 9) * 10}%)`; pic.fillRect((i % 6) * 30, Math.floor(i / 6) * 32, 30, 32); }
+      const off = {};
+      for (const css of ['contrast(1.08) saturate(0.85) sepia(0.22) brightness(1.03)', 'grayscale(1) contrast(1.2)', 'saturate(1.35) contrast(0.95) brightness(1.05) blur(1px)', 'saturate(2.4) contrast(1.25) hue-rotate(35deg)', 'brightness(0.9) contrast(1.5) blur(6px)']) {
+        a.filter = css; a.drawImage(pic.canvas, 0, 0); a.filter = 'none';
+        b.drawImage(pic.canvas, 0, 0); shade(b, css);
+        const p = a.getImageData(20, 20, 140, 280).data, q = b.getImageData(20, 20, 140, 280).data;
+        let sum = 0; for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i]);
+        off[css] = +(sum / p.length * 4 / 3).toFixed(2);
+      }
+      check('filter stand-in matches', Math.max(...Object.values(off)) < 3, off);
     }
     check('no key in noise or silence', api.findKey(new Float32Array(48000 * 4), 48000) === '');
     check('key follows the speed', shiftKey('F minor', 0.8) === 'C# minor' && shiftKey('A major', 1) === 'A major', shiftKey('F minor', 0.8));

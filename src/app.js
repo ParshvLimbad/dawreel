@@ -1,3 +1,4 @@
+import './aac.js';
 import {
   Output, Mp4OutputFormat, BufferTarget,
   CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, CanvasSink,
@@ -22,7 +23,7 @@ let live = false, lastSound = 0, lastVoice = 0, region = null, rec = null, busy 
 let full = localStorage.full === '1';
 
 function hear(text, cls = '') { $('hear').textContent = text; $('hear').className = cls; }
-const note = (...parts) => $('note').replaceChildren(...parts);
+const note = (...parts) => $('note').replaceChildren(...parts.map((p) => (typeof p === 'string' ? daw.words(p) : p)));
 
 async function openStream() {
   if (live || starting) return;
@@ -260,7 +261,7 @@ function showMode() {
   document.body.classList.toggle('full', full);
   for (const n of document.querySelectorAll('.reelOnly')) n.hidden = full;
   $('replay').hidden = full || !$('replayOn').checked;
-  $('modeHint').textContent = full ? 'Records the whole screen straight to an MP4 in Videos\\DawReel, up to 3 hours.' : 'Pause to move the frame and record the next part. 3 minutes max.';
+  $('modeHint').textContent = daw.words(full ? 'Records the whole screen straight to an MP4 in Videos\\DawReel, up to 3 hours.' : 'Pause to move the frame and record the next part. 3 minutes max.');
   daw.call('overlay-show', !full && $('showFrame').checked);
   tell();
 }
@@ -751,6 +752,8 @@ function wire() {
 
 async function init() {
   wire();
+  for (const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); walk.nextNode();) walk.currentNode.data = daw.words(walk.currentNode.data);
+  for (const n of document.querySelectorAll('[title]')) n.title = daw.words(n.title);
   region = await daw.call('region-get');
   await Promise.all([listReels(), listDisplays(), listMicrophones()]);
   showMode();

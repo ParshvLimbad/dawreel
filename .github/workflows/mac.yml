@@ -1,0 +1,78 @@
+# Builds the Mac app and runs its self-test. Until the Mac version has been tried on real Macs, the disk image
+# is only kept encrypted (beta.pem is the public half of the maintainer's key).
+name: Mac
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: mac-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: mac-${{ hashFiles('src-tauri/Cargo.lock') }}-
+      - run: npm ci
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - name: Build
+        env: { MACOSX_DEPLOYMENT_TARGET: '13.3' }
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app
+      - name: Disk image
+        run: |
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/DawReel.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/"*; plutil -p "$app/Contents/Info.plist"
+          mkdir dmg out && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname DawReel -srcfolder dmg -format UDZO -ov DawReel.dmg
+          shasum -a 256 DawReel.dmg
+          openssl smime -encrypt -binary -aes256 -outform DER -in DawReel.dmg -out out/DawReel.dmg.enc .github/beta.pem
+      - uses: actions/upload-artifact@v4
+        with: { name: beta, path: out, retention-days: 3 }
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-14, macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: mac-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: Self-test
+        run: |
+          sw_vers
+          app="$PWD/src-tauri/target/universal-apple-darwin/release/bundle/macos/DawReel.app"
+          # This throwaway machine has nobody to click Allow.
+          for s in kTCCServiceScreenCapture kTCCServiceMicrophone; do for db in "/Library/Application Support/com.apple.TCC/TCC.db" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"; do
+            sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES('$s','io.github.parshvlimbad.dawreel',0,2,4,1,'UNUSED',0);" || true
+          done; done
+          "$app/Contents/MacOS/"* --selftest "--data=$PWD/st" > log.txt 2>&1 & pid=$!
+          for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          screencapture -x st/screen.png || true
+          kill $pid 2>/dev/null || true
+          tail -50 log.txt
+          python3 - <<'P'
+          import json,sys
+          c=json.load(open('st/selftest.json'))['checks']
+          for x in c: print('ok  ' if x['ok'] else 'FAIL',x['name'],json.dumps(x.get('info'))[:400])
+          bad=[x for x in c if not x['ok']]; print(len(c),'checks,',len(bad),'failed'); sys.exit(bool(bad))
+          P
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "test-${{ matrix.os }}", path: "st/*.*", retention-days: 3 }

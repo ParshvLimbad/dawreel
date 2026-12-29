@@ -1,5 +1,6 @@
 // One drawing routine for both the preview and the export, so what you see is what you get.
 import { kickAt } from './sound.js';
+import { filtered } from './filter.js';
 import { lineAt } from './follow.js';
 import { bands, visualizer, BARS } from './visuals.js';
 
@@ -56,10 +57,7 @@ function vignette(ctx, strength) {
 // Redraw the current picture through a CSS filter.
 function refilter(ctx, filter) {
   tctx.drawImage(ctx.canvas, 0, 0);
-  ctx.save();
-  ctx.filter = filter;
-  ctx.drawImage(tmp, 0, 0);
-  ctx.restore();
+  filtered(ctx, filter, () => ctx.drawImage(tmp, 0, 0));
 }
 function split(ctx, px) {
   // Shift red and blue apart: isolate each channel by multiplying, then add them back.
@@ -123,9 +121,7 @@ const looks = {
 
 function glow(ctx, amount) {
   if (amount <= 0) return;
-  sctx.filter = 'brightness(0.9) contrast(1.5) blur(6px)';
-  sctx.drawImage(ctx.canvas, 0, 0, small.width, small.height);
-  sctx.filter = 'none';
+  filtered(sctx, 'brightness(0.9) contrast(1.5) blur(6px)', () => sctx.drawImage(ctx.canvas, 0, 0, small.width, small.height));
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   ctx.globalAlpha = amount;
@@ -153,7 +149,7 @@ export function drawText(ctx, item, age = 9) {
   if (item.move === 'Fade') ctx.globalAlpha = p;
   if (item.move === 'Slide') { ctx.globalAlpha = p; ctx.translate(0, (1 - ease) * 140); }
   if (item.move === 'Pop') { const k = p < 1 ? ease * (1 + 0.25 * Math.sin(p * Math.PI)) : 1; ctx.translate(W / 2, item.y * H); ctx.scale(k, k); ctx.translate(-W / 2, -item.y * H); }
-  ctx.font = `800 ${item.size}px "Segoe UI", sans-serif`;
+  ctx.font = `800 ${item.size}px "Segoe UI", system-ui, sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const rows = wrap(ctx, item.text.trim(), W * 0.84), lh = item.size * 1.22;
   let budget = item.move === 'Type' ? Math.floor(Math.max(0, age) * 22) + 1 : Infinity;
@@ -178,7 +174,7 @@ export function drawText(ctx, item, age = 9) {
 
 function brand(ctx, name) {
   ctx.save();
-  ctx.font = '700 40px "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 40px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 12; ctx.fillStyle = 'rgba(255,255,255,.88)';
   ctx.fillText(name, W / 2, H * 0.075);
   ctx.restore();
@@ -200,9 +196,7 @@ function fill(ctx, src, sw, sh, w, h, zoom = 1, sx = 0) {
   ctx.drawImage(src, sx, 0, sw, sh, (w - sw * s) / 2, (h - sh * s) / 2, sw * s, sh * s);
 }
 function whole(ctx, src, sw, sh, sx) {
-  sctx.filter = 'blur(10px) brightness(0.55)';
-  fill(sctx, src, sw, sh, small.width, small.height, 1.15, sx);
-  sctx.filter = 'none';
+  filtered(sctx, 'blur(10px) brightness(0.55)', () => fill(sctx, src, sw, sh, small.width, small.height, 1.15, sx));
   ctx.drawImage(small, 0, 0, W, H);
   const s = Math.min(W / sw, H / sh);
   ctx.imageSmoothingQuality = 'high';

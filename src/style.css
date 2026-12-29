@@ -1,7 +1,7 @@
 :root { --bg: #10130f; --box: #1b1f19; --line: #30362c; --text: #edf0e6; --dim: #9ba394; --key: #d4f94e; --rec: #ff4b3e; color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.4 'Segoe UI', sans-serif; user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.4 'Segoe UI', system-ui, sans-serif; user-select: none; }
 body { display: flex; flex-direction: column; border: 1px solid var(--line); }
 header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; -webkit-app-region: drag; border-bottom: 1px solid var(--line); }
 header button { -webkit-app-region: no-drag; }

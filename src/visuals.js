@@ -1,5 +1,6 @@
 // Pictures drawn from the sound alone. Everything is computed from the samples around time t, so the export
 // matches the preview exactly and any moment can be drawn on its own.
+import { filtered } from './filter.js';
 import { fft, kickAt, shiftKey } from './sound.js';
 
 export const VIZ = ['Ring', 'Bars', 'Scope', 'Vinyl', 'Cassette', 'Speakers', 'Skyline', 'Ridges', 'Piano', 'Card'];
@@ -55,9 +56,9 @@ const disc = (ctx, x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 
 const box = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function fitText(ctx, text, x, y, max, size, weight = 700) {
-  ctx.font = `${weight} ${size}px "Segoe UI", sans-serif`;
+  ctx.font = `${weight} ${size}px "Segoe UI", system-ui, sans-serif`;
   const w = ctx.measureText(text).width;
-  if (w > max) ctx.font = `${weight} ${(size * max) / w}px "Segoe UI", sans-serif`;
+  if (w > max) ctx.font = `${weight} ${(size * max) / w}px "Segoe UI", system-ui, sans-serif`;
   ctx.fillText(text, x, y);
 }
 // Tempo and key as they sound in the reel, so slowed and sped up versions are labelled right.
@@ -265,7 +266,7 @@ const draw = {
     const top = Math.max(1e-6, ...level);
     for (let i = 0; i < n; i++) { const q = 5 + (level[i] / top) * 52; ctx.fillStyle = i / n < done ? color : '#454c3e'; box(ctx, x + 44 + i * gap, y + 978 - q, gap * 0.6, q * 2, 3); ctx.fill(); }
     const all = (edit.end - edit.start) / edit.speed;
-    ctx.fillStyle = '#9ba394'; ctx.font = '500 26px "Segoe UI", sans-serif'; ctx.fillText(clock(done * all), x + 44, y + 1068);
+    ctx.fillStyle = '#9ba394'; ctx.font = '500 26px "Segoe UI", system-ui, sans-serif'; ctx.fillText(clock(done * all), x + 44, y + 1068);
     ctx.textAlign = 'right'; ctx.fillText(clock(all), -x - 44, y + 1068);
   },
 };
@@ -276,8 +277,7 @@ export function visualizer(ctx, audio, t, edit, art) {
   ctx.fillRect(0, 0, W, H);
   if (art) { // cover art doubles as a soft backdrop
     small.width = W / 6; small.height = H / 6;
-    sctx.filter = 'blur(14px) brightness(0.45)';
-    cover(sctx, art, -20, -20, small.width + 40, small.height + 40);
+    filtered(sctx, 'blur(14px) brightness(0.45)', () => cover(sctx, art, -20, -20, small.width + 40, small.height + 40));
     ctx.drawImage(small, 0, 0, W, H);
   }
   const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 900);
