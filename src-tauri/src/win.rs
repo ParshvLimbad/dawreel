@@ -92,7 +92,7 @@ impl Sound {
     }
     /// Every waiting packet as (time of its first sample, interleaved stereo).
     /// Windows stamps sound with the moment it will be heard. Outputs with a long delay (Bluetooth, some monitors)
-    /// are up to half a second ahead that way, while the picture is not, so that delay is taken off again.
+    /// are up to half a second ahead that way, while the picture is not, so that delay is taken off again, but for the 25 ms any output has.
     unsafe fn read(&self) -> Result<Vec<(i64, Vec<f32>)>> {
         let mut out = vec![];
         while self.capture.GetNextPacketSize()? > 0 {
@@ -105,7 +105,7 @@ impl Sound {
         }
         if let Some((at, x)) = out.last() {
             let ahead = at + x.len() as i64 / 2 * SECOND / self.rate as i64 - now();
-            if ahead > SECOND * 6 / 100 { self.early.set(self.early.get().max(ahead)); }
+            if ahead > SECOND * 6 / 100 { self.early.set(self.early.get().max(ahead - SECOND / 40)); }
         }
         for p in &mut out { p.0 -= self.early.get(); }
         Ok(out)

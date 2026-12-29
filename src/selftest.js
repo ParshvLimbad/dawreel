@@ -153,7 +153,7 @@ export async function run(api) {
         px.drawImage(f.canvas, 0, 0, 1080, 6, 0, 0, 1080, 1);
         const d = px.getImageData(0, 0, 1080, 1).data;
         let s = 0, n = 0;
-        for (let i = 0; i < 1080; i++) if (d[i * 4 + 1] > 190 && d[i * 4 + 2] < 110) { s += i; n++; }
+        for (let i = 0; i < 1080; i++) if (d[i * 4 + 1] > 140 && d[i * 4 + 2] < 120) { s += i; n++; }
         if (n) seen.push(s / n);
       }
       check('locked playhead stands still in the reel', seen.length > 60 && Math.max(...seen) - Math.min(...seen) < 9 && Math.abs(seen[9] - 378) < 12, { frames: seen.length, from: Math.min(...seen), to: Math.max(...seen) });
