@@ -31,7 +31,8 @@ int64_t dr_now(void) { return units(CMClockGetTime(CMClockGetHostTimeClock())); 
     NSMutableArray<NSNumber *> *times;
     NSMutableArray<Packet *> *sound, *voice;
     dispatch_semaphore_t first;
-    BOOL seen;
+    BOOL seen, wait;                  // wait: a test acts as if the screen never sends a picture
+    int statuses[8];                  // how often each SCFrameStatus came, for error messages
     NSString *ended;
 }
 @property SCStream *stream;
@@ -83,11 +84,26 @@ int64_t dr_now(void) { return units(CMClockGetTime(CMClockGetHostTimeClock())); 
     CVPixelBufferRef picture = CMSampleBufferGetImageBuffer(buffer);
     NSArray *all = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(buffer, false);
     NSNumber *status = [all.firstObject objectForKey:SCStreamFrameInfoStatus];
-    if (!picture || (status && status.integerValue != SCFrameStatusComplete)) return; // nothing on screen changed
+    NSInteger what = status ? status.integerValue : SCFrameStatusComplete;
+    @synchronized(self) {
+        if (what >= 0 && what < 7) statuses[what]++; else statuses[7]++;
+        // Complete is a new picture. On a still screen the only one can be marked Started, so until there is a
+        // picture anything that has one will do.
+        if (!picture || wait || (seen && what != SCFrameStatusComplete && what != SCFrameStatusStarted)) return;
+        [self show:picture at:units(CMSampleBufferGetPresentationTimeStamp(buffer))];
+    }
+}
+- (void)show:(CVPixelBufferRef)picture at:(int64_t)at {
     @synchronized(self) {
         CFArrayAppendValue(pictures, picture);
-        [times addObject:@(units(CMSampleBufferGetPresentationTimeStamp(buffer)))];
+        [times addObject:@(at)];
         if (!seen) { seen = YES; dispatch_semaphore_signal(first); }
+    }
+}
+- (int)heard { @synchronized(self) { int n = 0; for (int i = 0; i < 8; i++) n += statuses[i]; return n; } }
+- (NSString *)details {
+    @synchronized(self) {
+        return [NSString stringWithFormat:@"(complete %d, idle %d, blank %d, suspended %d, started %d, stopped %d, other %d; macOS %@)", statuses[SCFrameStatusComplete], statuses[SCFrameStatusIdle], statuses[SCFrameStatusBlank], statuses[SCFrameStatusSuspended], statuses[SCFrameStatusStarted], statuses[SCFrameStatusStopped], statuses[7], NSProcessInfo.processInfo.operatingSystemVersionString];
     }
 }
 
@@ -140,6 +156,24 @@ static NSString *listen_to(Capture *c, NSString *wanted) {
     return nil;
 }
 
+// A still picture for when the stream has none yet. Needs macOS 14.
+static BOOL still(Capture *c, SCContentFilter *filter, SCStreamConfiguration *how) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    if (!NSClassFromString(@"SCScreenshotManager")) return NO;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL ok = NO;
+    [SCScreenshotManager captureSampleBufferWithFilter:filter configuration:how completionHandler:^(CMSampleBufferRef b, NSError *e) {
+        CVPixelBufferRef p = b ? CMSampleBufferGetImageBuffer(b) : NULL;
+        if (p && CVPixelBufferGetPixelFormatType(p) == kCVPixelFormatType_32BGRA && CVPixelBufferGetWidth(p) == how.width && CVPixelBufferGetHeight(p) == how.height) { [c show:p at:dr_now()]; ok = YES; }
+        else NSLog(@"DawReel: no still picture: %@", e);
+        dispatch_semaphore_signal(done);
+    }];
+#pragma clang diagnostic pop
+    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    return ok;
+}
+
 static NSString *DENIED = @"macOS has not allowed DawReel to record the screen yet. Open System Settings > Privacy & Security > Screen & System Audio Recording, switch DawReel on, then quit DawReel and open it again.";
 
 void dr_close(void *p);
@@ -179,19 +213,38 @@ void *dr_open(double x, double y, const char *mic, int own, int *width, int *hei
 
         Capture *c = [Capture new];
         c.activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical reason:@"Showing and recording the screen"];
-        c.stream = [[SCStream alloc] initWithFilter:filter configuration:how delegate:c];
-        NSError *error = nil;
+        c->wait = getenv("DAWREEL_STILL") != NULL;
         dispatch_queue_t queue = dispatch_queue_create("dawreel.capture", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
-        BOOL ok = [c.stream addStreamOutput:c type:SCStreamOutputTypeScreen sampleHandlerQueue:queue error:&error] && [c.stream addStreamOutput:c type:SCStreamOutputTypeAudio sampleHandlerQueue:queue error:&error];
-        if (ok) {
+        NSString *trouble = nil;
+        BOOL ok = NO;
+        for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+            NSError *error = nil;
+            SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:how delegate:c];
+            if (![stream addStreamOutput:c type:SCStreamOutputTypeScreen sampleHandlerQueue:queue error:&error] || ![stream addStreamOutput:c type:SCStreamOutputTypeAudio sampleHandlerQueue:queue error:&error]) { trouble = error.localizedDescription ?: @"The screen capture could not be set up."; break; }
+            c.stream = stream;
+            dispatch_semaphore_t started = dispatch_semaphore_create(0);
             __block NSError *e2 = nil;
-            [c.stream startCaptureWithCompletionHandler:^(NSError *e) { e2 = e; dispatch_semaphore_signal(done); }];
-            ok = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC)) == 0 && !e2;
-            error = e2;
+            [stream startCaptureWithCompletionHandler:^(NSError *e) { e2 = e; dispatch_semaphore_signal(started); }];
+            // macOS may be asking the user something right now, so this can take as long as they do.
+            if (dispatch_semaphore_wait(started, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) != 0) { trouble = [@"macOS did not start the screen capture. If it is asking for permission, allow it and press Record. " stringByAppendingString:[c details]]; break; }
+            if (e2) { trouble = e2.code == SCStreamErrorUserDeclined ? DENIED : [NSString stringWithFormat:@"%@ (code %ld)", e2.localizedDescription, (long)e2.code]; break; }
+            // The first picture has to be there before anything can be recorded.
+            ok = dispatch_semaphore_wait(c->first, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) == 0;
+            if (!ok) {
+                NSLog(@"DawReel: no picture yet %@", [c details]);
+                // It says that nothing changes on screen: take a still one, the stream follows as soon as something moves.
+                if ([c heard] > 0) ok = still(c, filter, how);
+                c->wait = NO;
+            }
+            if (!ok) {
+                trouble = [@"macOS did not send a picture of the screen. Press Record to try again. " stringByAppendingString:[c details]];
+                dispatch_semaphore_t stopped = dispatch_semaphore_create(0);
+                [stream stopCaptureWithCompletionHandler:^(NSError *e) { dispatch_semaphore_signal(stopped); }];
+                dispatch_semaphore_wait(stopped, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+                @synchronized(c) { c->ended = nil; }
+            }
         }
-        // The first picture has to be there before anything can be recorded.
-        if (ok && dispatch_semaphore_wait(c->first, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC)) != 0) { ok = NO; error = nil; }
-        NSString *trouble = ok ? nil : error.code == SCStreamErrorUserDeclined ? DENIED : error.localizedDescription ?: @"macOS did not send a picture of the screen.";
+        if (ok) { trouble = nil; NSLog(@"DawReel: capturing %@", [c details]); }
         if (ok && mic) trouble = listen_to(c, @(mic));
         void *p = (void *)CFBridgingRetain(c);
         if (trouble) { put(why, size, trouble); dr_close(p); return NULL; }

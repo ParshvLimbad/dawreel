@@ -62,11 +62,12 @@ jobs:
           for s in kTCCServiceScreenCapture kTCCServiceMicrophone; do for db in "/Library/Application Support/com.apple.TCC/TCC.db" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"; do
             sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES('$s','io.github.parshvlimbad.dawreel',0,2,4,1,'UNUSED',0);" || true
           done; done
+          DAWREEL_STILL=${{ matrix.os == 'macos-15' && '1' || '' }}; [ -n "$DAWREEL_STILL" ] && export DAWREEL_STILL || unset DAWREEL_STILL
           "$app/Contents/MacOS/"* --selftest "--data=$PWD/st" > log.txt 2>&1 & pid=$!
           for i in $(seq 1 720); do kill -0 $pid 2>/dev/null || break; sleep 1; done
           screencapture -x st/screen.png || true
           kill $pid 2>/dev/null || true
-          tail -50 log.txt
+          grep DawReel: log.txt | sort | uniq -c | head -20; tail -50 log.txt
           mkdir kept; cp st/*.* kept/; cp $(ls st/videos/reel* | head -6) kept/ || true
           set +e; python3 - <<'P'
           import json,sys

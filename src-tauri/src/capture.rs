@@ -72,7 +72,7 @@ impl Engine {
             };
             if let Err(e) = end { shared.lock().unwrap().ended = Some(e); }
         });
-        match opened.recv_timeout(Duration::from_secs(12)) {
+        match opened.recv_timeout(Duration::from_secs(if cfg!(target_os = "macos") { 200 } else { 12 })) {
             Ok(Ok(())) => Ok(Engine { tx, live, thread: Some(thread) }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("The screen capture did not start.".into()),
