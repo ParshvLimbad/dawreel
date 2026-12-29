@@ -1,0 +1,29 @@
+.dialog {
+  text-align: center;
+  width: 328px;
+}
+
+.qr {
+  width: 232px;
+  height: 232px;
+  border-radius: var(--r-sm);
+  display: block;
+  margin: var(--s2) auto;
+}
+
+.url {
+  overflow-wrap: anywhere;
+  user-select: text;
+  margin: var(--s2) auto;
+}
+
+.netSelect {
+  width: 100%;
+  border-radius: var(--r-sm);
+  margin-bottom: var(--s2);
+}
+
+.closeBtn {
+  width: 100%;
+  margin-top: var(--s2);
+}

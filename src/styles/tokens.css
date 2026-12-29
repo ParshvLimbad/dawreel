@@ -1,0 +1,40 @@
+:root {
+  /* Tetradic square hues anchored on DawReel lead #d4f94e (H=73deg) */
+  --bg: #10130f;
+  --surface: #171b15;
+  --line: #30362c;
+  --fill-neutral: #3a4235;
+  --text: #edf0e6;
+  --dim: #9ba394;
+  --key: #d4f94e;
+  --on-key: #14180a;
+  --ok: #5be0a8;
+  --mic: #8c98ff;
+  --rec: #ff4b3e;
+  --on-rec: #180504;
+  --bad: #ff9a8f;
+  --warn: #ffc53d;
+  --on-warn: #14180a;
+
+  /* 4px base spacing scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s6: 24px;
+  --s8: 32px;
+
+  /* Nested radius scale: outer = inner + gap */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-card: 16px; /* inner 4px + pad 12px */
+  --r-dlg: 20px;  /* inner 4px + pad 16px */
+
+  /* 1.25x type scale */
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 18px;
+
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  color-scheme: dark;
+}

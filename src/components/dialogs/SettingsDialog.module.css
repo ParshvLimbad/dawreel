@@ -1,0 +1,223 @@
+.field {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+.field input[type='text'] {
+  border-radius: var(--r-sm);
+}
+
+.fontPicker {
+  width: 100%;
+  max-width: none;
+}
+
+.opacityRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.opacityRow input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.opacityVal {
+  font-size: var(--fs-xs);
+  color: var(--text);
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.brandPreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 var(--s3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(135deg, rgba(212, 249, 78, 0.08), transparent 55%),
+    var(--bg);
+  overflow: hidden;
+}
+.brandPreview span {
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.keysList {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-xs);
+}
+.keysList div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2);
+}
+.keysList dt {
+  color: var(--dim);
+}
+.keysList dd {
+  margin: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* About tab */
+.aboutHero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--s2);
+  padding: var(--s4) var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.appBadge {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--key);
+  color: var(--on-key);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.heroMeta {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--s1);
+}
+
+.heroTop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+}
+
+.aboutTitle {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.versionPill {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  background: var(--fill-neutral);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tagline {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  line-height: 1.3;
+}
+
+.aboutDesc {
+  margin: 0 auto;
+  max-width: 34ch;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  line-height: 1.45;
+}
+
+.updateCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.updateStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+}
+.updateStatus strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.statusOk {
+  color: var(--ok);
+}
+.statusKey {
+  color: var(--key);
+}
+.statusBad {
+  color: var(--bad);
+}
+
+.updateBtn {
+  border-radius: var(--r-sm);
+  padding: 5px var(--s2);
+  font-size: var(--fs-xs);
+  flex: none;
+}
+
+.spin {
+  animation: dawSpin 900ms linear infinite;
+}
+
+@keyframes dawSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.aboutMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding-top: var(--s1);
+  font-size: var(--fs-xs);
+  color: var(--dim);
+}
+.dot {
+  opacity: 0.45;
+}
+
+.foot {
+  margin-top: var(--s3);
+}

@@ -12,7 +12,10 @@ use tauri::{ipc::Response, AppHandle, LogicalSize, Manager, Monitor, PhysicalPos
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+use windows::core::PCWSTR;
 
 type Res<T> = Result<T, String>;
 fn text(e: impl std::fmt::Display) -> String { e.to_string() }
@@ -42,6 +45,7 @@ struct App {
     jobs: Mutex<std::collections::HashMap<String, u64>>,
     data: PathBuf,
     videos: PathBuf,
+    export_dir: Mutex<Option<PathBuf>>,
     share: Mutex<Option<share::Share>>,
     test: Option<String>,
 }
@@ -187,6 +191,33 @@ fn read_reel(st: State<App>, id: String, file: String) -> Res<Response> {
     Ok(Response::new(std::fs::read(reel(&st, &id)?.join(file)).map_err(text)?))
 }
 
+fn pick_folder(initial: Option<&str>) -> Option<String> {
+    unsafe {
+        let init_hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let did_init = init_hr.is_ok();
+        let result = (|| -> Option<String> {
+            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let mut opts = dialog.GetOptions().ok()?;
+            opts |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM;
+            dialog.SetOptions(opts).ok()?;
+            if let Some(path) = initial.filter(|s| !s.is_empty()) {
+                let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+                if let Ok(item) = SHCreateItemFromParsingName::<_, _, windows::Win32::UI::Shell::IShellItem>(PCWSTR(wide.as_ptr()), None) {
+                    let _ = dialog.SetFolder(&item);
+                }
+            }
+            dialog.Show(None).ok()?;
+            let item = dialog.GetResult().ok()?;
+            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let s = pwstr.to_string().ok();
+            CoTaskMemFree(Some(pwstr.0 as *const _));
+            s
+        })();
+        if did_init { CoUninitialize(); }
+        result
+    }
+}
+
 #[tauri::command(async)]
 fn save_file(st: State<App>, request: tauri::ipc::Request) -> Res<String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Expected bytes".into()) };
@@ -194,10 +225,11 @@ fn save_file(st: State<App>, request: tauri::ipc::Request) -> Res<String> {
     let (name, id) = (head("name"), head("id"));
     let folder = reel(&st, &id)?;
     let ext = match name.as_str() { "clip.mp4" | "sound.wav" | "voice.wav" => { std::fs::write(folder.join(name), bytes).map_err(text)?; return Ok(id); } "reel" => "mp4", "cover" => "png", _ => return Err("Bad file".into()) };
-    std::fs::create_dir_all(&st.videos).map_err(text)?;
-    let mut file = st.videos.join(format!("{name}-{id}.{ext}"));
+    let target_dir = st.export_dir.lock().unwrap().clone().unwrap_or_else(|| st.videos.clone());
+    std::fs::create_dir_all(&target_dir).map_err(text)?;
+    let mut file = target_dir.join(format!("{name}-{id}.{ext}"));
     let mut n = 2;
-    while file.exists() { file = st.videos.join(format!("{name}-{id}-v{n}.{ext}")); n += 1; }
+    while file.exists() { file = target_dir.join(format!("{name}-{id}-v{n}.{ext}")); n += 1; }
     std::fs::write(&file, bytes).map_err(text)?;
     if name == "reel" { let mut p = project(&st, &id)?; p["output"] = json!(file); write_project(&st, &id, &p)?; }
     Ok(file.display().to_string())
@@ -308,6 +340,16 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         "share-state" => Ok(json!(st.share.lock().unwrap().as_ref().map_or(3, |s| s.state.load(std::sync::atomic::Ordering::Relaxed)))),
         "share-stop" => { *st.share.lock().unwrap() = None; ok }
         "app-version" => Ok(json!(app.package_info().version.to_string())),
+        "default-export-dir" => Ok(json!(st.videos.display().to_string())),
+        "pick-folder" => {
+            let init = arg.as_str().map(str::to_string);
+            Ok(json!(pick_folder(init.as_deref())))
+        }
+        "set-export-dir" => {
+            let dir = arg.as_str().filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+            *st.export_dir.lock().unwrap() = dir;
+            ok
+        }
         "update-open" => {
             let page = "https://github.com/ParshvLimbad/dawreel/releases/latest";
             std::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/open" } else { "explorer" }).arg(page).spawn().map_err(text)?;
@@ -346,9 +388,22 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
             let m = w.current_monitor().map_err(text)?.ok_or("No display")?;
             let (k, area, want) = (m.scale_factor(), m.work_area(), if on { EDITOR } else { PANEL });
             let (ww, wh) = (((want.0 * k) as i32).min(area.size.width as i32), ((want.1 * k) as i32).min(area.size.height as i32));
-            let (p, s) = (w.outer_position().map_err(text)?, w.outer_size().map_err(text)?);
-            let x = (p.x + s.width as i32 - ww).min(area.position.x + area.size.width as i32 - ww).max(area.position.x);
-            let y = p.y.min(area.position.y + area.size.height as i32 - wh).max(area.position.y);
+            let (x, y) = if on {
+                (
+                    area.position.x + ((area.size.width as i32 - ww) / 2).max(0),
+                    area.position.y + ((area.size.height as i32 - wh) / 2).max(0),
+                )
+            } else {
+                let (p, s) = (w.outer_position().map_err(text)?, w.outer_size().map_err(text)?);
+                (
+                    (p.x + s.width as i32 - ww).min(area.position.x + area.size.width as i32 - ww).max(area.position.x),
+                    p.y.min(area.position.y + area.size.height as i32 - wh).max(area.position.y),
+                )
+            };
+            if !on && w.is_maximized().unwrap_or(false) { let _ = w.unmaximize(); }
+            w.set_resizable(on).map_err(text)?;
+            let min = if on { Some(LogicalSize::new(900.0, 680.0)) } else { None };
+            w.set_min_size(min).map_err(text)?;
             w.set_size(PhysicalSize::new(ww as u32, wh as u32)).map_err(text)?;
             w.set_position(PhysicalPosition::new(x, y)).map_err(text)?;
             w.set_always_on_top(!on).map_err(text)?;
@@ -356,6 +411,14 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
             ok
         }
         "win-min" => { panel(&app)?.minimize().map_err(text)?; ok }
+        "win-max" => {
+            let w = panel(&app)?;
+            if !w.is_resizable().unwrap_or(false) { return Ok(json!(false)); }
+            let is_max = w.is_maximized().unwrap_or(false);
+            if is_max { w.unmaximize().map_err(text)?; } else { w.maximize().map_err(text)?; }
+            Ok(json!(!is_max))
+        }
+        "win-is-max" => Ok(json!(panel(&app)?.is_maximized().unwrap_or(false))),
         "win-protect" => { panel(&app)?.set_content_protected(arg.as_bool().unwrap_or(true)).map_err(text)?; ok }
         "win-top" => { panel(&app)?.set_always_on_top(arg.as_bool().unwrap_or(true)).map_err(text)?; ok }
         "win-close" => { app.exit(0); ok }
@@ -405,7 +468,7 @@ fn main() {
                 None => (app.path().data_dir()?.join("DawReel"), app.path().video_dir()?.join("DawReel")),
             };
             let own = flag("--data=").map(|_| data.join("web")); // and their settings too
-            app.manage(App { ui: Default::default(), region: Default::default(), engine: Default::default(), jobs: Default::default(), share: Default::default(), data, videos, test: test.clone() });
+            app.manage(App { ui: Default::default(), region: Default::default(), engine: Default::default(), jobs: Default::default(), export_dir: Default::default(), share: Default::default(), data, videos, test: test.clone() });
             let st = app.state::<App>();
             load_settings(&h, &st)?;
 
@@ -416,19 +479,22 @@ fn main() {
                 .decorations(false).resizable(false).always_on_top(true).content_protected(!visible)
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
             };
-            let url = st.test.as_ref().map_or("src/index.html".into(), |t| format!("src/index.html?{t}"));
-            let main = page("main", &url).title("DawReel").inner_size(PANEL.0, PANEL.1).background_color(tauri::window::Color(16, 19, 15, 255)).build()?;
+            let url = st.test.as_ref().map_or("index.html".into(), |t| format!("index.html?{t}"));
+            let main = page("main", &url).title("DawReel").inner_size(PANEL.0, PANEL.1).visible(false).background_color(tauri::window::Color(16, 19, 15, 255)).build()?;
             if let Some(m) = main.primary_monitor()? {
                 let (a, k) = (m.work_area(), m.scale_factor());
                 let size = LogicalSize::new(PANEL.0, PANEL.1).to_physical::<i32>(k);
                 main.set_position(PhysicalPosition::new(a.position.x + a.size.width as i32 - size.width - (24.0 * k) as i32, a.position.y + ((a.size.height as i32 - size.height) / 2).max(0)))?;
             }
+            main.show()?;
+            main.set_focus()?;
             main.on_window_event({ let h = h.clone(); move |e| if let tauri::WindowEvent::Destroyed = e { h.exit(0) } });
             if st.test.is_some() { return Ok(()); }
 
-            let overlay = page("overlay", "src/overlay.html").title("DawReel frame").transparent(true).shadow(false).skip_taskbar(true).focusable(false).focused(false).build()?;
+            let overlay = page("overlay", "overlay.html").title("DawReel frame").transparent(true).shadow(false).skip_taskbar(true).focusable(false).focused(false).visible(false).build()?;
             overlay.set_ignore_cursor_events(true)?;
             place(&h);
+            overlay.show()?;
             let keys = app.global_shortcut();
             for k in ["ctrl+shift+f8", "ctrl+shift+f9", "ctrl+shift+f10"] { if let Err(e) = keys.register(k) { eprintln!("{k}: {e}"); } }
             std::thread::spawn({ let h = h.clone(); move || { std::thread::sleep(Duration::from_millis(800)); place(&h); follow_mouse(h) } });

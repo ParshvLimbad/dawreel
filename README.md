@@ -18,7 +18,7 @@ Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/release
 ### Record your DAW
 Drag the frame over your playlist and record picture and sound together. An optional 3 or 5 second countdown gives you time to get to the play button. Record, Pause and the timer sit on the frame itself.
 
-![Countdown, then recording FL Studio](docs/demo/record.gif)
+![Capture window with live preview, controls, and recordings list](docs/demo/capture.png)
 
 ### Record in parts
 Press **Pause** (`Ctrl+Shift+F8`), move the frame somewhere else, and press **Record more**: it all becomes one reel, with no gap. **Undo part** drops the last part if it went wrong.
@@ -37,10 +37,10 @@ Turn it on and `Ctrl+Shift+F10` saves the last 30 seconds, after the good moment
 ### Follow playhead (optional)
 The playhead stays in one place while the notes move past it, as shown at the top. Turn it on before recording. You can switch it off per reel and choose where the line sits.
 
-### Smart trim
-Detects the BPM, snaps cuts to the beat, and finds the loudest 15 or 30 seconds for you.
+### Smart trim & timeline
+A full-width timeline at the bottom with progressive video thumbnails, a high-res waveform that stays sharp as you zoom in (`Ctrl+wheel`, `Ctrl+=`/`Ctrl+-`, middle-mouse pan), beat snapping, and loudest 15/30 second detection. Resize the preview pane, timeline dock, and individual tracks however you like.
 
-![Snapping to the beat and picking the best part](docs/demo/trim.gif)
+![The redesigned editor with timeline, thumbnails, waveform, and controls](docs/demo/editor.png)
 
 ### Sound
 Slowed, sped up, reverb, volume, fades, and a full-level boost for quiet recordings.
@@ -52,35 +52,40 @@ Ten pictures that move with your sound: Ring, Bars, Scope, Vinyl, Cassette, Spea
 
 ![Eight of the ten visualizers](docs/demo/visualizer.gif)
 
-### Looks
-Film, Mono, VHS, CRT, Leak, Dream, Neon, Pixel and Glitch, plus glow.
+### Looks & image adjustments
+Film, Mono, VHS, CRT, Leak, Dream, Neon, Pixel and Glitch, plus glow — and brightness, contrast, color, warmth, fade, and vignette controls with one-click reset.
 
-![Trying every look](docs/demo/looks.gif)
+![Trying looks with the new UI](docs/demo/looks.gif)
 
 ### Move with the beat
-Zoom, shake or flash on every kick.
+Stack Zoom, Pulse, Shake, and Flash together on every kick (or leave it on None).
 
 ![Zoom, shake and flash](docs/demo/motion.gif)
 
 ### Text
-Four styles, five animation settings, start and end times. Drag it up and down on the preview.
+Edit right on the canvas with drag-and-drop snapping, a floating toolbar, drop shadows, 13 animations, reusable style presets, 18 quick hook ideas, and a searchable Google Fonts picker that caches previews and fonts locally.
 
-![Adding and dragging animated text](docs/demo/text.gif)
+![On-screen text editor, floating toolbar, presets, and timing bar](docs/demo/text.png)
 
 ### Shapes
 9:16, 4:5, 1:1 and 16:9, cropped to fill or shown whole with a blurred background.
 
 ![Switching between shapes](docs/demo/shapes.gif)
 
-### Extras
-Progress bar, live waveform, accent color, and your @handle on every reel.
+### Extras & handle watermark
+Progress bar, live waveform, and accent color — plus a dedicated **Handle** section with live preview, Google Font selection, opacity, size, color, shadow, and top/bottom placement.
 
-![Progress bar, waveform and handle](docs/demo/extras.gif)
+![Extras and Handle watermark section](docs/demo/handle.png)
+
+### Settings
+Windows 11 window controls, capture preferences, default handle/artist settings with live preview, keyboard shortcuts, and an About page with update checks.
+
+![Settings dialog with defaults and live watermark preview](docs/demo/settings.png)
 
 ### Export
-1080p MP4 (H.264, AAC) at 60 or 30 fps, plus a cover image if you want one.
+Preview your reel before rendering, pick frame rate (60 or 30 fps), resolution (full or 720p), quality/bitrate, audio bitrate, streaming optimization, optional cover PNG, and where to save. Progress shows a big percentage and remaining time estimate with cancel support.
 
-![Exporting a reel](docs/demo/export.gif)
+![Export dialog with live preview and options](docs/demo/export.png)
 
 ### Send to phone
 Press **Send to phone** and scan the QR code. The reel goes straight from your PC to your phone over your own Wi-Fi: no account, no cable, no upload. Only that one file is shared, under a random address, and sharing stops when you close the window or after 10 minutes.

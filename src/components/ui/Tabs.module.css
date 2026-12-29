@@ -1,0 +1,147 @@
+.wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  margin-bottom: var(--s3);
+}
+
+.bar {
+  position: relative;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px; /* inner 4px + pad 3px */
+}
+.bar::-webkit-scrollbar {
+  display: none;
+}
+
+.fadeLeft {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black);
+  mask-image: linear-gradient(to right, transparent, black 20px, black);
+}
+.fadeRight {
+  -webkit-mask-image: linear-gradient(to left, transparent, black 20px, black);
+  mask-image: linear-gradient(to left, transparent, black 20px, black);
+}
+.fadeBoth {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+}
+
+.indicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: var(--r-sm);
+  background: var(--key);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.indicatorAnimate {
+  transition:
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.tab {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding: 5px var(--s2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--dim);
+  transition: color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab:not([data-state='active']):hover:not(:disabled) {
+    background: var(--fill-neutral);
+    color: var(--text);
+    filter: none;
+  }
+}
+
+.tab[data-state='active'] {
+  background: transparent;
+  color: var(--on-key);
+  font-weight: 700;
+}
+.tab[data-state='active']:hover:not(:disabled) {
+  background: transparent;
+  color: var(--on-key);
+  filter: none;
+}
+.tab[data-state='active']:active:not(:disabled) {
+  color: var(--on-key);
+  filter: none;
+}
+
+.indicatorDim {
+  filter: brightness(90%);
+}
+
+.scrollBtn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill-neutral);
+  color: var(--text);
+}
+
+.panels {
+  overflow: hidden;
+  margin: -2px;
+}
+
+.panelsAnimate {
+  transition: height 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.measure {
+  padding: 2px;
+}
+
+.panel {
+  display: grid;
+  gap: var(--s2);
+  align-content: start;
+  outline: none;
+  animation: panelFade 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes panelFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indicatorAnimate,
+  .panelsAnimate {
+    transition: none;
+  }
+  .panel {
+    animation: none;
+  }
+}

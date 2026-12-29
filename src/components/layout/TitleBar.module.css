@@ -1,0 +1,121 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 38px;
+  padding: 0 0 0 var(--s3);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+  flex: none;
+}
+
+.headerEditor {
+  padding-left: 5px;
+}
+
+.header button,
+.noDrag {
+  -webkit-app-region: no-drag;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editorActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+  flex: none;
+}
+
+.fpsSelect {
+  height: 28px;
+  padding: 0 var(--s2);
+  font-size: var(--fs-xs);
+  border-radius: var(--r-sm);
+}
+
+.barBtn,
+.backBtn {
+  height: 28px;
+  padding: 0 var(--s2);
+  font-size: var(--fs-xs);
+  border-radius: var(--r-sm);
+}
+
+.exportBtn {
+  height: 28px;
+  padding: 0 var(--s3);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  border-radius: var(--r-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.update {
+  height: 28px;
+  padding: 0 var(--s2);
+  font-size: var(--fs-xs);
+  border-radius: var(--r-sm);
+}
+
+.settingsBtn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--r-sm);
+}
+
+.winControls {
+  display: flex;
+  align-self: stretch;
+  margin-left: var(--s1);
+}
+
+.winBtn {
+  width: 46px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  filter: none;
+}
+.winBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.0605);
+  filter: none;
+}
+.winBtn:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.0419);
+  color: rgba(255, 255, 255, 0.786);
+  filter: none;
+}
+.winBtn.close:hover:not(:disabled) {
+  background: #c42b1c;
+  color: #fff;
+  filter: none;
+}
+.winBtn.close:active:not(:disabled) {
+  background: rgba(196, 43, 28, 0.9);
+  color: rgba(255, 255, 255, 0.7);
+  filter: none;
+}
+.winBtn:focus-visible {
+  outline: 2px solid var(--key);
+  outline-offset: -2px;
+}

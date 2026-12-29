@@ -1,0 +1,82 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  --c: var(--key);
+  --on: var(--on-key);
+  font: 700 12px/1.2 'DM Sans', sans-serif;
+}
+.rec {
+  --c: var(--rec);
+  --on: var(--on-rec);
+}
+.paused {
+  --c: var(--warn);
+  --on: var(--on-warn);
+}
+.above {
+  flex-direction: column-reverse;
+}
+
+.frame {
+  flex: 1;
+  box-sizing: border-box;
+  border: 2px solid var(--c);
+  margin: 2px;
+}
+
+.bar {
+  height: 36px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+.inside .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  white-space: nowrap;
+  background: var(--fill-neutral);
+  color: var(--text);
+  border: 0;
+  border-radius: 4px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.btn:hover {
+  filter: brightness(115%);
+}
+.btn:active {
+  filter: brightness(70%);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: 2px;
+}
+
+.move {
+  cursor: move;
+}
+.size {
+  cursor: nwse-resize;
+}
+.recBtn {
+  background: var(--c);
+  color: var(--on);
+  font-variant-numeric: tabular-nums;
+}
+.recBtn:hover {
+  filter: brightness(90%);
+}
+.recBtn:active {
+  filter: brightness(70%);
+}

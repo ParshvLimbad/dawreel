@@ -1,0 +1,139 @@
+.editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 410px) 1fr;
+}
+
+.preview {
+  padding: var(--s3) var(--s4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  min-height: 0;
+}
+
+.canvasBone {
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--r-md);
+}
+
+.controls {
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  overflow: hidden;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.row {
+  display: flex;
+  gap: var(--s2);
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3) var(--s4);
+}
+
+.dock {
+  flex: none;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+}
+
+.dockBar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 6px var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+.dockBody {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 8px;
+  padding: 10px 12px 0;
+  background: var(--bg);
+}
+
+.bone {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.bone::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(237, 240, 230, 0.08) 50%,
+    transparent 100%
+  );
+  animation: shimmer 1.25s ease-in-out infinite;
+}
+
+.heading {
+  width: 84px;
+  height: 18px;
+}
+.chip {
+  width: 86px;
+  height: 28px;
+  border-radius: var(--r-md);
+}
+.slider {
+  height: 14px;
+}
+.card {
+  height: 68px;
+  border-radius: var(--r-card);
+}
+.tbBtn {
+  width: 112px;
+  height: 26px;
+}
+.clipTrack {
+  height: 60px;
+}
+.railLabel {
+  height: 60px;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bone::after {
+    animation: none;
+  }
+}

@@ -1,0 +1,103 @@
+.card {
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: var(--r-card);
+  padding: var(--s2) var(--s3);
+  margin-bottom: var(--s2);
+  display: grid;
+  gap: var(--s2);
+}
+
+.selected {
+  border-color: var(--key);
+  padding: var(--s3);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  cursor: pointer;
+}
+
+.sum {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  margin-right: var(--s1);
+  white-space: nowrap;
+}
+
+.headBtn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--r-sm);
+}
+
+.textarea {
+  width: 100%;
+  min-height: 52px;
+  resize: vertical;
+  border-radius: var(--r-sm);
+}
+
+.cardRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s1);
+}
+
+.cardRow button,
+.cardRow input[type='number'],
+.cardRow input[type='color'] {
+  border-radius: var(--r-sm);
+}
+
+.cardRow label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--dim);
+  font-size: var(--fs-xs);
+}
+
+.alignBtn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.gridSm {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s2) var(--s3);
+}
+
+.slideSm {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--dim);
+  font-size: var(--fs-xs);
+}
+.slideSm input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sec {
+  width: 64px;
+  font-variant-numeric: tabular-nums;
+}
