@@ -66,7 +66,7 @@ pub fn show(file: &Path) -> std::io::Result<()> {
 
 /* ---------- system sound and microphone ---------- */
 
-struct Sound { client: IAudioClient, capture: IAudioCaptureClient, rate: u32, info: String }
+struct Sound { client: IAudioClient, capture: IAudioCaptureClient, rate: u32, info: String, early: std::cell::Cell<i64> }
 
 impl Sound {
     /// What Windows plays, at the device's own rate. AAC only takes 44.1 or 48 kHz.
@@ -88,9 +88,11 @@ impl Sound {
         client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2 * SECOND, 0, &want, None)?;
         let capture = client.GetService()?;
         client.Start()?;
-        Ok(Sound { client, capture, rate: out, info: format!("device {own} Hz, {channels} ch, {bits} bit; recorded {out} Hz, 2 ch, 32 bit float") })
+        Ok(Sound { client, capture, early: Default::default(), rate: out, info: format!("device {own} Hz, {channels} ch, {bits} bit; recorded {out} Hz, 2 ch, 32 bit float") })
     }
     /// Every waiting packet as (time of its first sample, interleaved stereo).
+    /// Windows stamps sound with the moment it will be heard. Outputs with a long delay (Bluetooth, some monitors)
+    /// are up to half a second ahead that way, while the picture is not, so that delay is taken off again.
     unsafe fn read(&self) -> Result<Vec<(i64, Vec<f32>)>> {
         let mut out = vec![];
         while self.capture.GetNextPacketSize()? > 0 {
@@ -101,6 +103,11 @@ impl Sound {
             self.capture.ReleaseBuffer(frames)?;
             out.push((at as i64, samples));
         }
+        if let Some((at, x)) = out.last() {
+            let ahead = at + x.len() as i64 / 2 * SECOND / self.rate as i64 - now();
+            if ahead > SECOND * 6 / 100 { self.early.set(self.early.get().max(ahead)); }
+        }
+        for p in &mut out { p.0 -= self.early.get(); }
         Ok(out)
     }
 }
