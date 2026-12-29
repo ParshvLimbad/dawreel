@@ -93,22 +93,20 @@ int64_t dr_now(void) { return units(CMClockGetTime(CMClockGetHostTimeClock())); 
 
 - (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)buffer fromConnection:(AVCaptureConnection *)connection {
     CMTime at = CMSampleBufferGetPresentationTimeStamp(buffer);
-    CMClockRef own = NULL;
-    if (@available(macOS 12.3, *)) own = self.session.synchronizationClock;
+    CMClockRef own = self.session.synchronizationClock;
     if (own) at = CMSyncConvertTime(at, own, CMClockGetHostTimeClock());
     [self add:buffer at:at to:voice];
 }
 @end
 
 static NSArray<AVCaptureDevice *> *inputs(void) {
-    NSArray *kinds;
-    if (@available(macOS 14.0, *)) kinds = @[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal];
-    else {
+    // Not @available: Rust links without the clang helper that needs.
+    BOOL sonoma = [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){ 14, 0, 0 }];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        kinds = @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown];
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    NSArray *kinds = sonoma ? @[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal] : @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown];
 #pragma clang diagnostic pop
-    }
     return [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:kinds mediaType:AVMediaTypeAudio position:AVCaptureDevicePositionUnspecified].devices;
 }
 // One "id<tab>name" line per microphone.
