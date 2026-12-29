@@ -180,12 +180,14 @@ export function EditorView() {
         </div>
         <section className={styles.controls}>
           <div className={styles.scroll}>
-            <SoundSection />
-            <PictureSection />
-            <TextSection />
-            <LookSection />
-            <ExtrasSection />
-            <HandleSection />
+            <div className={styles.scrollInner}>
+              <SoundSection />
+              <PictureSection />
+              <TextSection />
+              <LookSection />
+              <ExtrasSection />
+              <HandleSection />
+            </div>
           </div>
         </section>
       </div>

@@ -16,6 +16,7 @@ import { Select } from '../ui/Select';
 import { Tooltip } from '../ui/Tooltip';
 import { FontPicker } from './FontPicker';
 import { TextPresetsPopover } from './TextPresetsPopover';
+import { TextShadowPopover } from './TextShadowPopover';
 import styles from './TextSection.module.css';
 
 const IDEAS = [
@@ -300,78 +301,17 @@ export function TextSection() {
                   </label>
                 </Tooltip>
               )}
-              <Tooltip label="Add drop shadow behind text">
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={Boolean(item.shadow)}
-                    onChange={(e) => update({ shadow: e.target.checked }, true)}
-                  />
-                  Shadow
-                </label>
-              </Tooltip>
-              {item.shadow && (
-                <Tooltip label="Shadow color">
-                  <input
-                    type="color"
-                    aria-label="Shadow color"
-                    disabled={busy}
-                    value={item.shadowColor || '#000000'}
-                    onFocus={() => useEditorStore.getState().pushHistory()}
-                    onChange={(e) => update({ shadowColor: e.target.value })}
-                  />
-                </Tooltip>
-              )}
+              <TextShadowPopover
+                item={item}
+                disabled={busy}
+                onUpdate={update}
+                onStartEdit={() => useEditorStore.getState().pushHistory()}
+              />
             </div>
-
-            {item.shadow && (
-              <div className={styles.gridSm}>
-                <label className={styles.slideSm}>
-                  Blur
-                  <input
-                    type="range"
-                    min={0}
-                    max={60}
-                    step={1}
-                    disabled={busy}
-                    value={item.shadowBlur ?? 16}
-                    onFocus={() => useEditorStore.getState().pushHistory()}
-                    onChange={(e) => update({ shadowBlur: Number(e.target.value) })}
-                  />
-                </label>
-                <label className={styles.slideSm}>
-                  Offset Y
-                  <input
-                    type="range"
-                    min={-30}
-                    max={30}
-                    step={1}
-                    disabled={busy}
-                    value={item.shadowY ?? 6}
-                    onFocus={() => useEditorStore.getState().pushHistory()}
-                    onChange={(e) => update({ shadowY: Number(e.target.value) })}
-                  />
-                </label>
-                <label className={styles.slideSm}>
-                  Offset X
-                  <input
-                    type="range"
-                    min={-30}
-                    max={30}
-                    step={1}
-                    disabled={busy}
-                    value={item.shadowX ?? 0}
-                    onFocus={() => useEditorStore.getState().pushHistory()}
-                    onChange={(e) => update({ shadowX: Number(e.target.value) })}
-                  />
-                </label>
-              </div>
-            )}
 
             <div className={styles.gridSm}>
               <label className={styles.slideSm}>
-                Size
+                <span>Size</span>
                 <input
                   type="range"
                   min={20}
@@ -383,7 +323,7 @@ export function TextSection() {
                 />
               </label>
               <label className={styles.slideSm}>
-                Width
+                <span>Width</span>
                 <input
                   type="range"
                   min={0.2}
@@ -396,7 +336,7 @@ export function TextSection() {
                 />
               </label>
               <label className={styles.slideSm}>
-                Line gap
+                <span>Line gap</span>
                 <input
                   type="range"
                   min={0.9}
@@ -409,7 +349,7 @@ export function TextSection() {
                 />
               </label>
               <label className={styles.slideSm}>
-                Rotate
+                <span>Rotate</span>
                 <input
                   type="range"
                   min={-45}
@@ -422,7 +362,7 @@ export function TextSection() {
                 />
               </label>
               <label className={styles.slideSm}>
-                Opacity
+                <span>Opacity</span>
                 <input
                   type="range"
                   min={0.1}

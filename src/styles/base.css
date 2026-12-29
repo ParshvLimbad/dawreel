@@ -347,19 +347,22 @@ p {
 }
 
 .slide {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) 1fr;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   margin-top: var(--s2);
   font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 .slide input {
-  flex: 1;
+  width: 100%;
+  min-width: 0;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 0 var(--s4);
   margin-bottom: var(--s2);
 }
