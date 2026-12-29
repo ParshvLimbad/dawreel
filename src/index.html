@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' blob: data: ipc: http://ipc.localhost">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' blob: data: ipc: http://ipc.localhost https://api.github.com">
 <title>DawReel</title>
 <link rel="stylesheet" href="style.css">
 <header>
   <button id="back" class="quiet" hidden>Back</button>
   <strong id="title">DawReel</strong>
   <span class="grow"></span>
+  <button id="update" hidden>Update available</button>
   <button id="min" class="quiet" aria-label="Minimize">–</button>
   <button id="close" class="quiet" aria-label="Close">×</button>
 </header>

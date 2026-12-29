@@ -9,6 +9,7 @@ header button { -webkit-app-region: no-drag; }
 button, select, input[type=text] { font: inherit; color: inherit; background: var(--box); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
 button { cursor: pointer; } button:hover:not(:disabled) { border-color: var(--dim); } button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--key); outline-offset: 1px; }
+#update { padding: 3px 10px; background: var(--key); color: #14180a; border-color: var(--key); }
 .quiet { background: none; border-color: transparent; padding: 3px 10px; }
 .big { width: 100%; padding: 13px; font-size: 16px; font-weight: 650; background: var(--key); color: #14180a; border-color: var(--key); }
 .big.on { background: var(--rec); border-color: var(--rec); color: #fff; }

@@ -1,6 +1,7 @@
 // npm test: checks the analysis, makes a real screen recording, then exports a generated flash+beep clip with every feature.
 import { FORMATS, LOOKS, MOVES } from './draw.js';
 import { LINE_FPS } from './follow.js';
+import { newer } from './update.js';
 import { VIZ } from './visuals.js';
 import { shiftKey } from './sound.js';
 import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, CanvasSink, canEncodeVideo, canEncodeAudio } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
@@ -86,6 +87,7 @@ export async function run(api) {
     }
     check('no key in noise or silence', api.findKey(new Float32Array(48000 * 4), 48000) === '');
     check('key follows the speed', shiftKey('F minor', 0.8) === 'C# minor' && shiftKey('A major', 1) === 'A major', shiftKey('F minor', 0.8));
+    check('knows a newer version', newer('v2.1.1', '2.1.0') && newer('v2.10.0', '2.9.9') && newer('v3.0.0', '2.9.9') && !newer('v2.1.0', '2.1.0') && !newer('v2.0.9', '2.1.0') && !newer('v2.9.9', '2.10.0') && !newer('beta', '2.1.0'));
     if (location.search.includes('=tempo')) return;
 
     // Playhead: starts after 0.5 s, crosses the screen, then the view jumps to a new page at 4 s.

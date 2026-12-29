@@ -307,6 +307,12 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         }
         "share-state" => Ok(json!(st.share.lock().unwrap().as_ref().map_or(3, |s| s.state.load(std::sync::atomic::Ordering::Relaxed)))),
         "share-stop" => { *st.share.lock().unwrap() = None; ok }
+        "app-version" => Ok(json!(app.package_info().version.to_string())),
+        "update-open" => {
+            let page = "https://github.com/ParshvLimbad/dawreel/releases/latest";
+            std::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/open" } else { "explorer" }).arg(page).spawn().map_err(text)?;
+            ok
+        }
         "reel-trash" => { trash::delete(reel(&st, &id)?).map_err(text)?; Ok(json!(true)) }
         "region-get" => fractions(&app, &st),
         "displays" => {
