@@ -1,7 +1,7 @@
 // npm test: checks the analysis, makes a real screen recording, then exports a generated flash+beep clip with every feature.
 import { FORMATS, LOOKS, MOVES } from './draw.js';
 import { LINE_FPS } from './follow.js';
-import { shade } from './filter.js';
+import { shade, byHand } from './filter.js';
 import { VIZ } from './visuals.js';
 import { shiftKey } from './sound.js';
 import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, CanvasSink, canEncodeVideo, canEncodeAudio } from '../node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
@@ -85,19 +85,38 @@ export async function run(api) {
       const began = performance.now(), got = api.findKey(x, rate);
       check(`key ${key}`, got === key, { got, ms: Math.round(performance.now() - began) });
     }
+    // How long one 1080x1920 frame takes in each step of an export.
+    {
+      const c = new OffscreenCanvas(1080, 1920), x = c.getContext('2d', { alpha: false }), pic = new OffscreenCanvas(404, 720), spent = {};
+      pic.getContext('2d').fillRect(0, 0, 200, 300);
+      const time = async (name, n, step) => { const began = performance.now(); for (let i = 0; i < n; i++) await step(i); spent[name] = +((performance.now() - began) / n).toFixed(1); };
+      const encode = async (canvas) => {
+        const out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() }), src = new CanvasSource(canvas, { codec: 'avc', bitrate: 12e6 });
+        out.addVideoTrack(src, { frameRate: 60 }); await out.start();
+        await time(`encode ${canvas.width}`, 40, (i) => { const y = canvas === c ? x : pic.getContext('2d'); y.fillStyle = `hsl(${i * 9} 60% 50%)`; y.fillRect(i * 5, 100, 200, 200); return src.add(i / 60, 1 / 60); });
+        await out.finalize();
+        return new Blob([out.target.buffer]);
+      };
+      await time('draw', 20, () => { x.drawImage(pic, 0, 0, 1080, 1920); x.getImageData(0, 0, 1, 1); });
+      await time('filter', 20, () => { shade(x, 'contrast(1.08) saturate(0.85)'); x.getImageData(0, 0, 1, 1); });
+      const file = await encode(c); await encode(pic);
+      const frames = new CanvasSink(await api.inputFor(file).getPrimaryVideoTrack(), { poolSize: 3 }).canvases();
+      await time('decode', 40, () => frames.next());
+      check('milliseconds per frame', true, spent);
+    }
     // The stand-in for canvas filters has to look like the real thing.
     if ('filter' in OffscreenCanvasRenderingContext2D.prototype) {
-      const make = () => new OffscreenCanvas(180, 320).getContext('2d', { willReadFrequently: true }), pic = make(), a = make(), b = make();
+      const make = () => new OffscreenCanvas(180, 320).getContext('2d', { willReadFrequently: true }), pic = make(), a = make(), b = make(), c = make();
       for (let i = 0; i < 60; i++) { pic.fillStyle = `hsl(${i * 47} ${30 + (i % 5) * 15}% ${10 + (i % 9) * 10}%)`; pic.fillRect((i % 6) * 30, Math.floor(i / 6) * 32, 30, 32); }
       const off = {};
       for (const css of ['contrast(1.08) saturate(0.85) sepia(0.22) brightness(1.03)', 'grayscale(1) contrast(1.2)', 'saturate(1.35) contrast(0.95) brightness(1.05) blur(1px)', 'saturate(2.4) contrast(1.25) hue-rotate(35deg)', 'brightness(0.9) contrast(1.5) blur(6px)']) {
         a.filter = css; a.drawImage(pic.canvas, 0, 0); a.filter = 'none';
         b.drawImage(pic.canvas, 0, 0); shade(b, css);
-        const p = a.getImageData(20, 20, 140, 280).data, q = b.getImageData(20, 20, 140, 280).data;
-        let sum = 0; for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i]);
-        off[css] = +(sum / p.length * 4 / 3).toFixed(2);
+        c.drawImage(pic.canvas, 0, 0); byHand(c, css);
+        const [p, ...others] = [a, b, c].map((v) => v.getImageData(20, 20, 140, 280).data);
+        off[css] = others.map((q) => +(p.reduce((sum, v, i) => sum + Math.abs(v - q[i]), 0) / p.length * 4 / 3).toFixed(2));
       }
-      check('filter stand-in matches', Math.max(...Object.values(off)) < 3, off);
+      check('filter stand-in matches', Math.max(...Object.values(off).flat()) < 3, off);
     }
     check('no key in noise or silence', api.findKey(new Float32Array(48000 * 4), 48000) === '');
     check('key follows the speed', shiftKey('F minor', 0.8) === 'C# minor' && shiftKey('A major', 1) === 'A major', shiftKey('F minor', 0.8));
@@ -128,6 +147,7 @@ export async function run(api) {
       const buffer = new AudioBuffer({ length: 48000 * 7, numberOfChannels: 2, sampleRate: 48000 }), samples = new Float32Array(48000 * 7);
       const edit = { ...api.freshEdit(7), start: 1, end: 3.4, brand: '', line, linePos: 0.35, fps: 30 };
       const reel = await api.renderReel({ blob, buffer, audio: { samples, rate: 48000, ...api.pickSound(samples, 48000) }, edit, strip: { x: 0.1, w: 270 / 1280 } });
+      await window.daw.call('reel-export', await window.daw.call('reel-create', out.target.buffer, { duration: 7, thumb: '' }), reel); // kept to look at
       const p = new OffscreenCanvas(1080, 1), px = p.getContext('2d', { willReadFrequently: true }), seen = [];
       for await (const f of new CanvasSink(await api.inputFor(new Blob([reel])).getPrimaryVideoTrack()).canvases()) {
         px.drawImage(f.canvas, 0, 0, 1080, 6, 0, 0, 1080, 1);

@@ -18,6 +18,7 @@ const COLOR = {
 let gl = null, use = null;
 function setup() {
   gl = new OffscreenCanvas(16, 16).getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+  if (!gl || gl.isContextLost()) { gl = null; return; }
   const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, `#version 300 es\nprecision highp float;\n${text}`); gl.compileShader(s); return s; };
   const program = gl.createProgram();
   gl.attachShader(program, shader(gl.VERTEX_SHADER, 'out vec2 p; void main() { p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }'));
@@ -42,9 +43,35 @@ function setup() {
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
 }
 
+// The same without a GPU. Slow, but the reel still comes out right.
+export function byHand(ctx, css) {
+  const w = ctx.canvas.width, h = ctx.canvas.height, image = ctx.getImageData(0, 0, w, h), d = image.data;
+  for (const [, name, value] of css.matchAll(/([a-z-]+)\(([-\d.e]+)/g)) {
+    if (name !== 'blur') {
+      const m = COLOR[name](Number(value)), add = m[9] * 255;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        d[i] = r * m[0] + g * m[1] + b * m[2] + add; d[i + 1] = r * m[3] + g * m[4] + b * m[5] + add; d[i + 2] = r * m[6] + g * m[7] + b * m[8] + add;
+      }
+      continue;
+    }
+    const sigma = Number(value), reach = Math.ceil(sigma * 3), k = Array.from({ length: reach * 2 + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * sigma * sigma))), all = k.reduce((a, b) => a + b);
+    for (const [step, count, line, lines] of [[4, w, w * 4, h], [w * 4, h, 4, w]]) {
+      const was = d.slice();
+      for (let l = 0; l < lines; l++) for (let i = 0; i < count; i++) for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let n = -reach; n <= reach; n++) sum += was[l * line + Math.min(count - 1, Math.max(0, i + n)) * step + c] * k[n + reach];
+        d[l * line + i * step + c] = sum / all;
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
 // Runs the whole canvas through the filter.
 export function shade(ctx, css) {
   if (!gl || gl.isContextLost()) setup();
+  if (!gl) { byHand(ctx, css); return; }
   const w = ctx.canvas.width, h = ctx.canvas.height, colors = [];
   let sigma = 0;
   for (const [, name, value] of css.matchAll(/([a-z-]+)\(([-\d.e]+)/g)) if (name === 'blur') sigma = Number(value); else colors.push(COLOR[name](Number(value)));

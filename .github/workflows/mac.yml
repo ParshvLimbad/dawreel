@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix: { os: [macos-15-intel, macos-14, macos-15, macos-26] }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -63,16 +63,21 @@ jobs:
             sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES('$s','io.github.parshvlimbad.dawreel',0,2,4,1,'UNUSED',0);" || true
           done; done
           "$app/Contents/MacOS/"* --selftest "--data=$PWD/st" > log.txt 2>&1 & pid=$!
-          for i in $(seq 1 300); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          for i in $(seq 1 720); do kill -0 $pid 2>/dev/null || break; sleep 1; done
           screencapture -x st/screen.png || true
           kill $pid 2>/dev/null || true
           tail -50 log.txt
-          python3 - <<'P'
+          mkdir kept; cp st/*.* kept/; cp $(ls st/videos/reel* | head -6) kept/ || true
+          set +e; python3 - <<'P'
           import json,sys
           c=json.load(open('st/selftest.json'))['checks']
           for x in c: print('ok  ' if x['ok'] else 'FAIL',x['name'],json.dumps(x.get('info'))[:400])
           bad=[x for x in c if not x['ok']]; print(len(c),'checks,',len(bad),'failed'); sys.exit(bool(bad))
           P
+          bad=$?
+          # Sync as QuickTime and iPhones hear it.
+          swift .github/onsets.swift kept/reel*.mp4
+          exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "test-${{ matrix.os }}", path: "st/*.*", retention-days: 3 }
+        with: { name: "test-${{ matrix.os }}", path: kept, retention-days: 3 }
