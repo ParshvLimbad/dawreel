@@ -2,7 +2,6 @@ import {
   AudioWaveform,
   ChevronLeft,
   ChevronRight,
-  Eye,
   Film,
   Magnet,
   Pause,
@@ -21,6 +20,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { outLength } from '../../engine/editorHelpers';
 import { playback } from '../../engine/playback';
+import { nearestBeat, snapTime, toFrame, toMs } from '../../engine/timeSnap';
 import { clamp, fine, readStorage, writeStorage } from '../../lib/format';
 import { cloneEdit, useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -35,9 +35,23 @@ interface TextDragState {
   startX: number;
   origFrom: number;
   origTo: number;
+  toEnd: boolean;
   before: EditState;
   moved: boolean;
 }
+
+interface ClipDragState {
+  grab: 'start' | 'end' | 'head';
+  startX: number;
+  /** From the pointer to the edge, so taking hold of a handle does not move it. */
+  offset: number;
+  targets: number[];
+  before: EditState;
+  moved: boolean;
+}
+
+/** How close, in pixels on the screen, something has to be to pull. */
+const SNAP_PX = 8;
 
 function pickTickStep(visibleDuration: number): { major: number; minor: number } {
   if (visibleDuration <= 2.5) return { major: 0.5, minor: 0.1 };
@@ -58,11 +72,12 @@ export function Timeline() {
   const lanesScrollRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const waveRafRef = useRef(0);
-  const clipGrabRef = useRef<'start' | 'end' | 'head' | null>(null);
+  const clipDragRef = useRef<ClipDragState | null>(null);
   const textDragRef = useRef<TextDragState | null>(null);
   const panRef = useRef<{ startX: number; startScrollLeft: number; pointerId: number } | null>(null);
   const zoomRef = useRef(1);
   const [panning, setPanning] = useState(false);
+  const [snapAt, setSnapAt] = useState<number | null>(null);
 
   const edit = useEditorStore((s) => s.edit);
   const media = useEditorStore((s) => s.media);
@@ -256,6 +271,15 @@ export function Timeline() {
     return items;
   }, [duration, tickStep]);
 
+  const beats = useMemo(() => {
+    if (!edit?.snap || !edit.bpm) return [];
+    const beat = 60 / edit.bpm;
+    if (visibleDuration / beat > 160) return [];
+    const out: number[] = [];
+    for (let t = edit.phase - Math.floor(edit.phase / beat) * beat; t <= duration; t += beat) out.push(t);
+    return out;
+  }, [edit?.snap, edit?.bpm, edit?.phase, duration, visibleDuration]);
+
   if (!edit || !media) return null;
 
   const startPct = `${(edit.start / duration) * 100}%`;
@@ -265,12 +289,29 @@ export function Timeline() {
   const now = Math.max(0, (currentTime - edit.start) / edit.speed);
   const total = outLength(edit);
 
-  const timeAt = (clientX: number) => {
+  /** Not held inside the recording: the handles sit just outside their edge. */
+  const rawTimeAt = (clientX: number) => {
     const r = lanesRef.current!.getBoundingClientRect();
     const innerLeft = r.left + 10;
     const innerW = Math.max(1, r.width - 20);
-    return clamp(((clientX - innerLeft) / innerW) * duration, 0, duration);
+    return ((clientX - innerLeft) / innerW) * duration;
   };
+  const timeAt = (clientX: number) => clamp(rawTimeAt(clientX), 0, duration);
+
+  const fps = edit.fps || 60;
+  const beat = edit.snap && edit.bpm ? { bpm: edit.bpm, phase: edit.phase } : null;
+  const cuts = (media.cuts ?? []).slice(1).map((c) => c.t);
+  const textTimes = (skip = -1) =>
+    edit.texts.flatMap((item, i) =>
+      i === skip
+        ? []
+        : [edit.start + (item.from ?? 0) * edit.speed, ...(item.to == null ? [] : [edit.start + item.to * edit.speed])],
+    );
+  /** Eight pixels in seconds, or nothing when the magnet is off or Alt is held. */
+  const reach = (altKey: boolean) =>
+    !prefs.snapGuides || altKey
+      ? 0
+      : (SNAP_PX / Math.max(1, lanesRef.current!.getBoundingClientRect().width - 20)) * duration;
 
   const handlePanDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 1) return;
@@ -306,37 +347,74 @@ export function Timeline() {
     }
   };
 
+  const startClipDrag = (e: React.PointerEvent<HTMLDivElement>, grab: ClipDragState['grab']) => {
+    clipDragRef.current = {
+      grab,
+      startX: e.clientX,
+      offset: grab === 'head' ? 0 : edit[grab] - rawTimeAt(e.clientX),
+      targets:
+        grab === 'head'
+          ? [edit.start, edit.end, ...cuts, ...textTimes()]
+          : // Texts move along with the start, so only the end can line up with them.
+            [0, duration, toFrame(currentTime, fps), ...cuts, ...(grab === 'end' ? textTimes() : [])],
+      before: cloneEdit(edit),
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (grab === 'head') moveHead(e);
+  };
+
+  const moveHead = (e: React.PointerEvent) => {
+    const drag = clipDragRef.current!;
+    const to = snapTime(timeAt(e.clientX), { fps, targets: drag.targets, within: reach(e.altKey), beat });
+    setSnapAt(to.hit);
+    playback.seek(to.t);
+  };
+
   const handleRulerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || busy) return;
-    clipGrabRef.current = 'head';
-    e.currentTarget.setPointerCapture(e.pointerId);
-    playback.seek(timeAt(e.clientX));
+    startClipDrag(e, 'head');
   };
 
   const handleClipDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || busy) return;
     const target = e.target as HTMLElement;
     const handle = target.dataset.handle;
-    clipGrabRef.current = handle === 'in' ? 'start' : handle === 'out' ? 'end' : 'head';
-    if (clipGrabRef.current !== 'head') {
+    const grab = handle === 'in' ? 'start' : handle === 'out' ? 'end' : 'head';
+    if (grab !== 'head') {
       media.video.pause();
       useEditorStore.getState().setPlaying(false);
     }
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const t = timeAt(e.clientX);
-    if (clipGrabRef.current === 'head') playback.seek(t);
-    else playback.setEdge(clipGrabRef.current, t);
+    startClipDrag(e, grab);
   };
 
   const handleClipMove = (e: React.PointerEvent) => {
-    if (!clipGrabRef.current) return;
-    const t = timeAt(e.clientX);
-    if (clipGrabRef.current === 'head') playback.seek(t);
-    else playback.setEdge(clipGrabRef.current, t);
+    const drag = clipDragRef.current;
+    if (!drag) return;
+    if (drag.grab === 'head') {
+      moveHead(e);
+      return;
+    }
+    if (!drag.moved) {
+      if (Math.abs(e.clientX - drag.startX) <= 2) return;
+      drag.moved = true;
+      useEditorStore.getState().pushHistory(drag.before);
+    }
+    const t = rawTimeAt(e.clientX) + drag.offset;
+    const within = reach(e.altKey);
+    // "Snap beat" always goes to a beat; the magnet only pulls when something is near.
+    const to =
+      beat && !e.altKey
+        ? { t: nearestBeat(t, beat.bpm, beat.phase), hit: nearestBeat(t, beat.bpm, beat.phase) }
+        : snapTime(t, { fps, targets: drag.targets, within });
+    playback.setEdge(drag.grab, to.t, true);
+    const now = useEditorStore.getState().edit;
+    setSnapAt(to.hit !== null && now && Math.abs(now[drag.grab] - to.hit) < 1e-6 ? to.hit : null);
   };
 
   const handleClipUp = () => {
-    clipGrabRef.current = null;
+    clipDragRef.current = null;
+    setSnapAt(null);
   };
 
   const startTextDrag = (
@@ -358,6 +436,7 @@ export function Timeline() {
       startX: e.clientX,
       origFrom,
       origTo,
+      toEnd: item.to == null,
       before: cloneEdit(edit),
       moved: false,
     };
@@ -371,7 +450,8 @@ export function Timeline() {
     const rect = lanes.getBoundingClientRect();
     const dxSec = ((e.clientX - drag.startX) / Math.max(1, rect.width - 20)) * duration;
     const dRel = dxSec / edit.speed;
-    if (Math.abs(e.clientX - drag.startX) > 2) drag.moved = true;
+    if (!drag.moved && Math.abs(e.clientX - drag.startX) <= 2) return;
+    drag.moved = true;
 
     const maxRel = Math.max(0.2, (duration - edit.start) / edit.speed);
     const minLen = 0.2;
@@ -388,15 +468,47 @@ export function Timeline() {
       nextTo = clamp(drag.origTo + dRel, drag.origFrom + minLen, maxRel);
     }
 
-    const rFrom = Math.round(nextFrom * 10) / 10;
-    const rTo = Math.round(nextTo * 10) / 10;
-    useEditorStore.getState().updateText(drag.idx, { from: rFrom, to: rTo });
+    // Line up in the time of the recording, where the frames are.
+    const abs = (rel: number) => edit.start + rel * edit.speed;
+    const rel = (t: number) => Math.max(0, (t - edit.start) / edit.speed);
+    const snap = {
+      fps,
+      targets: [edit.start, edit.end, toFrame(currentTime, fps), ...cuts, ...textTimes(drag.idx)],
+      within: reach(e.altKey),
+      beat,
+    };
+    const a = snapTime(abs(nextFrom), snap);
+    const b = snapTime(abs(nextTo), snap);
+    let hit: number | null = null;
+    if (drag.mode === 'move') {
+      // Whichever end is nearer to something decides, and the length stays.
+      const pull = (s: typeof a, at: number) => (s.hit === null ? Infinity : Math.abs(s.hit - at));
+      const byEnd = pull(b, abs(nextTo)) < pull(a, abs(nextFrom));
+      const len = nextTo - nextFrom;
+      nextFrom = byEnd ? Math.max(0, rel(b.t) - len) : rel(a.t);
+      nextTo = nextFrom + len;
+      hit = byEnd ? b.hit : a.hit;
+    } else if (drag.mode === 'from') {
+      nextFrom = Math.min(rel(a.t), drag.origTo - minLen);
+      hit = a.hit;
+    } else {
+      nextTo = Math.max(rel(b.t), drag.origFrom + minLen);
+      hit = b.hit;
+    }
+    setSnapAt(hit);
+    // A text that runs to the end keeps doing so when the end moves later.
+    const atEnd = Math.abs(abs(nextTo) - edit.end) < 0.5 / fps;
+    useEditorStore.getState().updateText(drag.idx, {
+      from: toMs(nextFrom),
+      to: atEnd || (drag.mode === 'from' && drag.toEnd) ? null : toMs(nextTo),
+    });
   };
 
   const endTextDrag = () => {
     const drag = textDragRef.current;
     if (!drag) return;
     textDragRef.current = null;
+    setSnapAt(null);
     if (drag.moved) {
       const item = useEditorStore.getState().edit?.texts[drag.idx];
       if (item) {
@@ -614,6 +726,18 @@ export function Timeline() {
               <ZoomOut size={13} strokeWidth={2} aria-hidden="true" />
             </button>
           </Tooltip>
+          <input
+            type="range"
+            className={styles.zoomSlider}
+            aria-label="Timeline zoom"
+            min={0}
+            max={1}
+            step={0.005}
+            disabled={busy}
+            value={Math.log(zoom) / Math.log(MAX_ZOOM)}
+            onChange={(e) => applyZoom(MAX_ZOOM ** Number(e.target.value))}
+            onPointerUp={(e) => e.currentTarget.blur()}
+          />
           <Tooltip label="Reset zoom (Ctrl+0)" side="top">
             <button
               type="button"
@@ -676,7 +800,7 @@ export function Timeline() {
         </ButtonGroup>
 
         <ButtonGroup>
-          <Tooltip label="Toggle snapping (hold Alt while dragging to bypass)" side="top">
+          <Tooltip label="Snap to edges, texts and the playhead (hold Alt to skip)" side="top">
             <button
               type="button"
               className={`${styles.iconBtn} ${prefs.snapGuides ? 'on' : ''}`}
@@ -688,19 +812,21 @@ export function Timeline() {
               <Magnet size={13} strokeWidth={2} aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="Toggle safe-zone preview overlay" side="top">
-            <button
-              type="button"
-              className={`${styles.iconBtn} ${prefs.safeZone ? 'on' : ''}`}
-              aria-label="Safe zone overlay"
-              aria-pressed={prefs.safeZone}
-              disabled={busy}
-              onClick={() => setPref('safeZone', !prefs.safeZone)}
-            >
-              <Eye size={13} strokeWidth={2} aria-hidden="true" />
-            </button>
-          </Tooltip>
         </ButtonGroup>
+
+        <Tooltip label="Show what a phone app puts on top of your reel (not in the export)" side="top">
+          <button
+            type="button"
+            role="switch"
+            className={styles.switch}
+            aria-checked={prefs.safeZone}
+            disabled={busy}
+            onClick={() => setPref('safeZone', !prefs.safeZone)}
+          >
+            <span className={styles.switchTrack} aria-hidden="true" />
+            Safe area
+          </button>
+        </Tooltip>
       </div>
 
       <div className={styles.body}>
@@ -793,6 +919,9 @@ export function Timeline() {
                   className={styles.wave}
                   aria-label="Audio waveform"
                 />
+                {beats.map((t) => (
+                  <div key={t} className={styles.beat} style={{ left: `${(t / duration) * 100}%` }} />
+                ))}
                 <div className={`${styles.shade} ${styles.shadeL}`} style={{ width: startPct }} />
                 <div className={`${styles.shade} ${styles.shadeR}`} style={{ width: rightPct }} />
                 <div
@@ -812,7 +941,8 @@ export function Timeline() {
                       const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
                       if (dir && !busy) {
                         e.preventDefault();
-                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / 30;
+                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / fps;
+                        useEditorStore.getState().pushHistory();
                         playback.setEdge('start', edit.start + dir * step);
                       }
                     }}
@@ -831,7 +961,8 @@ export function Timeline() {
                       const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
                       if (dir && !busy) {
                         e.preventDefault();
-                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / 30;
+                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / fps;
+                        useEditorStore.getState().pushHistory();
                         playback.setEdge('end', edit.end + dir * step);
                       }
                     }}
@@ -911,6 +1042,7 @@ export function Timeline() {
 
           <div className={styles.playheadTrack}>
             <div className={styles.playhead} style={{ left: headPct }} />
+            {snapAt !== null && <div className={styles.snapLine} style={{ left: `${(snapAt / duration) * 100}%` }} />}
           </div>
           </div>
         </div>

@@ -10,6 +10,7 @@ import { playback } from '../../engine/playback';
 import { clock } from '../../lib/format';
 import { ipc } from '../../lib/ipc';
 import { useCaptureStore } from '../../store/useCaptureStore';
+import { say, sure } from '../../store/useMessageStore';
 import { useUiStore } from '../../store/useUiStore';
 import { ButtonGroup } from '../ui/ButtonGroup';
 import { Tooltip } from '../ui/Tooltip';
@@ -75,7 +76,7 @@ export function RecordingsList() {
                 type="button"
                 onClick={() => {
                   playback.openEditor(r.id, captureController.closeStream).catch((e: Error) => {
-                    alert(e.message);
+                    void say('Could not open this recording', e.message);
                   });
                 }}
               >
@@ -89,7 +90,13 @@ export function RecordingsList() {
                 className={styles.trashBtn}
                 aria-label="Remove recording"
                 onClick={async () => {
-                  if (await ipc('reel-trash', r.id)) {
+                  const yes = await sure(
+                    'Move to Recycle Bin?',
+                    'This moves the recording to the Recycle Bin.\n\nReels you already exported to your Videos folder are kept.',
+                    'Move',
+                    true,
+                  );
+                  if (yes && (await ipc('reel-trash', r.id))) {
                     await captureController.refreshReels();
                   }
                 }}

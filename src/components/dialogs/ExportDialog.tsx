@@ -18,6 +18,7 @@ import { useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
 import { Dialog } from '../ui/Dialog';
 import { Select } from '../ui/Select';
+import { Tooltip } from '../ui/Tooltip';
 import styles from './ExportDialog.module.css';
 
 const STORAGE_KEY = 'exportOptions';
@@ -239,9 +240,11 @@ export function ExportDialog() {
             <div className={styles.field}>
               <span>Save to</span>
               <div className={styles.dirRow}>
-                <span className={styles.dirPath} title={effectiveDir}>
-                  <bdi>{effectiveDir}</bdi>
-                </span>
+                <Tooltip label={effectiveDir}>
+                  <span className={styles.dirPath}>
+                    <bdi>{effectiveDir}</bdi>
+                  </span>
+                </Tooltip>
                 <button
                   type="button"
                   className={styles.dirBtn}
@@ -252,16 +255,17 @@ export function ExportDialog() {
                   Browse
                 </button>
                 {options.saveDir && (
-                  <button
-                    type="button"
-                    className={styles.dirReset}
-                    aria-label="Reset to default folder"
-                    title="Reset to default folder"
-                    disabled={isExporting}
-                    onClick={() => patchOption('saveDir', '')}
-                  >
-                    <RotateCcw size={12} strokeWidth={2.25} aria-hidden="true" />
-                  </button>
+                  <Tooltip label="Reset to default folder">
+                    <button
+                      type="button"
+                      className={styles.dirReset}
+                      aria-label="Reset to default folder"
+                      disabled={isExporting}
+                      onClick={() => patchOption('saveDir', '')}
+                    >
+                      <RotateCcw size={12} strokeWidth={2.25} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             </div>
@@ -351,7 +355,7 @@ export function ExportDialog() {
                   <Upload size={16} strokeWidth={2.25} aria-hidden="true" />
                   {exportError ? 'Try again' : 'Export reel'}
                 </button>
-                <p className={`hint ${styles.destHint}`} title={effectiveDir}>
+                <p className={`hint ${styles.destHint}`}>
                   Saves locally as MP4
                 </p>
               </>

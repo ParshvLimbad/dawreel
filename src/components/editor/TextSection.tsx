@@ -17,6 +17,8 @@ import { Tooltip } from '../ui/Tooltip';
 import { FontPicker } from './FontPicker';
 import { TextPresetsPopover } from './TextPresetsPopover';
 import { TextShadowPopover } from './TextShadowPopover';
+import { toFrame, toMs } from '../../engine/timeSnap';
+import { ColorField } from '../ui/ColorField';
 import styles from './TextSection.module.css';
 
 const IDEAS = [
@@ -172,7 +174,7 @@ export function TextSection() {
         const nowRel = () => {
           const st = useEditorStore.getState();
           if (!st.media || !st.edit) return 0;
-          return Math.max(0, Math.round(((st.media.video.currentTime - st.edit.start) / st.edit.speed) * 10) / 10);
+          return Math.max(0, toMs((toFrame(st.media.video.currentTime, st.edit.fps || 60) - st.edit.start) / st.edit.speed));
         };
 
         return (
@@ -269,13 +271,12 @@ export function TextSection() {
               <Tooltip label="Text color">
                 <label>
                   Text
-                  <input
-                    type="color"
-                    aria-label="Text color"
+                  <ColorField
+                    label="Text color"
                     disabled={busy}
                     value={item.color || '#ffffff'}
-                    onFocus={() => useEditorStore.getState().pushHistory()}
-                    onChange={(e) => update({ color: e.target.value })}
+                    onStart={() => useEditorStore.getState().pushHistory()}
+                    onChange={(hex) => update({ color: hex })}
                   />
                 </label>
               </Tooltip>
@@ -283,13 +284,12 @@ export function TextSection() {
                 <Tooltip label="Outline color">
                   <label>
                     Line
-                    <input
-                      type="color"
-                      aria-label="Outline color"
+                    <ColorField
+                      label="Outline color"
                       disabled={busy}
                       value={item.strokeColor || '#000000'}
-                      onFocus={() => useEditorStore.getState().pushHistory()}
-                      onChange={(e) => update({ strokeColor: e.target.value })}
+                      onStart={() => useEditorStore.getState().pushHistory()}
+                      onChange={(hex) => update({ strokeColor: hex })}
                     />
                   </label>
                 </Tooltip>
@@ -298,13 +298,12 @@ export function TextSection() {
                 <Tooltip label="Box background color">
                   <label>
                     Box
-                    <input
-                      type="color"
-                      aria-label="Box color"
+                    <ColorField
+                      label="Box color"
                       disabled={busy}
                       value={item.boxColor || (styleVal === 'Dark box' ? '#0c0e0a' : '#ffffff')}
-                      onFocus={() => useEditorStore.getState().pushHistory()}
-                      onChange={(e) => update({ boxColor: e.target.value })}
+                      onStart={() => useEditorStore.getState().pushHistory()}
+                      onChange={(hex) => update({ boxColor: hex })}
                     />
                   </label>
                 </Tooltip>

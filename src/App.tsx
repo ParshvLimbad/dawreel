@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { CaptureView } from './components/capture/CaptureView';
 import { ExportDialog } from './components/dialogs/ExportDialog';
+import { MessageDialog } from './components/dialogs/MessageDialog';
 import { PhoneShareDialog } from './components/dialogs/PhoneShareDialog';
 import { SettingsDialog } from './components/dialogs/SettingsDialog';
 import { EditorView } from './components/editor/EditorView';
@@ -66,6 +67,7 @@ export function App() {
         <ExportDialog />
         <SettingsDialog />
         <PhoneShareDialog />
+        <MessageDialog />
       </>
     </TooltipProvider>
   );

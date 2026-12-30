@@ -6,6 +6,7 @@ import { playback } from './playback';
 import { ipc, native } from '../lib/ipc';
 import { clamp, clock } from '../lib/format';
 import { useCaptureStore } from '../store/useCaptureStore';
+import { say } from '../store/useMessageStore';
 import { useUiStore } from '../store/useUiStore';
 import type { DawNativeJob } from '../types/daw';
 
@@ -405,7 +406,7 @@ class CaptureController {
       });
       await playback.openEditor(finalId, this.closeStream);
     } catch (e) {
-      alert(`Recording could not be saved: ${(e as Error).message ?? e}`);
+      void say('Recording could not be saved', String((e as Error).message ?? e));
     } finally {
       cap.setBusy(false);
       cap.setRec({ joiningPct: null });

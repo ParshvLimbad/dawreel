@@ -29,6 +29,10 @@ if (location.search.includes('selftest')) {
     }),
   );
 } else {
+  // The web view's own right-click menu (Reload, Save as...) only makes sense where text can be edited.
+  window.addEventListener('contextmenu', (e) => {
+    if (!(e.target as Element).closest?.('input:not([type="range"], [type="checkbox"]), textarea')) e.preventDefault();
+  });
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

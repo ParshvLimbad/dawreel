@@ -12,6 +12,7 @@ import {
   outLength,
 } from './editorHelpers';
 import { renderReel, type ExportOptions } from './exportReel';
+import { nearestBeat, toFrame } from './timeSnap';
 import { sanitizeLine, trackPlayhead } from './follow';
 import { findKey, loudest, soundChain, type SoundChain } from './sound';
 import { ipc } from '../lib/ipc';
@@ -372,7 +373,8 @@ class PlaybackController {
     const { media, edit } = useEditorStore.getState();
     if (!media || !edit) return;
     const clamped = clamp(t, 0, media.duration);
-    media.video.currentTime = clamped;
+    // A hair past the start of the frame: exactly on the edge, the player may still show the frame before.
+    media.video.currentTime = Math.min(clamped + 0.0005, media.duration);
     if (media.own) {
       media.own.video.currentTime =
         (Math.max(0, clamped - edit.start) / edit.speed) % Math.max(0.1, media.own.video.duration || 1);
@@ -405,18 +407,16 @@ class PlaybackController {
     media.video.pause();
     media.own?.video.pause();
     useEditorStore.getState().setPlaying(false);
-    const step = 1 / (edit.fps || 60);
-    this.seek(clamp(media.video.currentTime + delta * step, edit.start, edit.end));
+    const fps = edit.fps || 60;
+    const frame = Math.floor(media.video.currentTime * fps + 0.02);
+    this.seek(clamp((frame + delta) / fps, edit.start, edit.end));
   }
 
   setEdge(which: 'start' | 'end', rawT: number, exact = false) {
     const { media, edit } = useEditorStore.getState();
     if (!media || !edit) return;
-    let t = rawT;
-    if (!exact && edit.snap && edit.bpm) {
-      const beat = 60 / edit.bpm;
-      t = edit.phase + Math.round((t - edit.phase) / beat) * beat;
-    }
+    const fps = edit.fps || 60;
+    const t = exact ? rawT : edit.snap && edit.bpm ? nearestBeat(rawT, edit.bpm, edit.phase) : toFrame(rawT, fps);
     const min = Math.min(0.5, media.duration);
     if (which === 'start') {
       const start = clamp(t, 0, edit.end - min);
@@ -425,7 +425,7 @@ class PlaybackController {
     } else {
       const end = clamp(t, edit.start + min, media.duration);
       useEditorStore.getState().patchEdit({ end });
-      this.seek(Math.max(edit.start, end - 0.03));
+      this.seek(Math.max(edit.start, end - 1 / fps));
     }
     this.scheduleSave();
   }

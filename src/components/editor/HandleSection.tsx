@@ -5,6 +5,7 @@ import { useUiStore } from '../../store/useUiStore';
 import { ChipGroup } from '../ui/ChipGroup';
 import { Tooltip } from '../ui/Tooltip';
 import { FontPicker } from './FontPicker';
+import { ColorField } from '../ui/ColorField';
 import styles from './HandleSection.module.css';
 
 export function HandleSection() {
@@ -126,12 +127,11 @@ export function HandleSection() {
           <Tooltip label="Handle color">
             <label className="check">
               Color
-              <input
-                type="color"
-                aria-label="Handle color"
+              <ColorField
+                label="Handle color"
                 disabled={busy}
                 value={brandColor}
-                onChange={(e) => update({ brandColor: e.target.value })}
+                onChange={(hex) => update({ brandColor: hex })}
               />
             </label>
           </Tooltip>

@@ -229,7 +229,7 @@ export interface SnapGuide {
   pos: number;
   start: number;
   end: number;
-  kind: 'center' | 'text' | 'gap' | 'element' | 'safe' | 'edge' | 'third';
+  kind: 'center' | 'text' | 'gap' | 'element' | 'safe' | 'edge';
 }
 
 export interface SnapGap {
