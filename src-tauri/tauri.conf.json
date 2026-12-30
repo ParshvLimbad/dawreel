@@ -3,7 +3,12 @@
   "productName": "DawReel",
   "version": "2.1.0",
   "identifier": "io.github.parshvlimbad.dawreel",
-  "build": { "frontendDist": "web" },
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
   "app": { "windows": [], "security": { "csp": null } },
   "bundle": { "active": false, "icon": ["icons/icon.ico"] }
 }

@@ -1,0 +1,71 @@
+.content {
+  z-index: 9500;
+  width: 248px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: var(--s3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.resetBtn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  border-radius: var(--r-sm);
+  gap: 4px;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  font-size: var(--fs-xs);
+  color: var(--text);
+  padding: 6px var(--s2);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.sliders {
+  display: grid;
+  gap: 6px;
+}
+
+.sliderRow {
+  display: grid;
+  grid-template-columns: 34px 1fr 34px;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-xs);
+  color: var(--dim);
+}
+.sliderRow input[type='range'] {
+  min-width: 0;
+  width: 100%;
+}
+
+.lbl {
+  color: var(--dim);
+}
+
+.val {
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}

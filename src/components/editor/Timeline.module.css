@@ -1,0 +1,448 @@
+.dock {
+  flex: none;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+}
+
+.dockSplitter {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 12;
+}
+.dockSplitter:hover::after,
+.dockSplitter:active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+  background: var(--key);
+}
+
+.trackResizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 5px;
+  cursor: ns-resize;
+  z-index: 6;
+}
+.trackResizer:hover::after,
+.trackResizer:active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+  background: rgba(212, 249, 78, 0.7);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 6px var(--s3);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.iconBtn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.playMain {
+  background: var(--key);
+  color: var(--on-key);
+}
+.playMain:hover:not(:disabled) {
+  filter: brightness(90%);
+}
+
+.time {
+  flex: none;
+  display: inline-block;
+  width: 96px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+.dur {
+  color: var(--dim);
+}
+
+.divider {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  flex: none;
+}
+
+.bpmLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  flex: none;
+}
+.bpmInput {
+  width: 58px;
+  padding: 3px 6px !important;
+  font-size: var(--fs-xs) !important;
+  border-radius: var(--r-sm) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkSm {
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  white-space: nowrap;
+  flex: none;
+}
+
+.bestBtn {
+  padding: 4px 8px;
+  font-size: var(--fs-xs);
+  border-radius: var(--r-sm);
+}
+
+/* Tracks grid */
+.body {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  background: var(--bg);
+  min-width: 0;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 88px;
+}
+
+.labels {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  user-select: none;
+  z-index: 2;
+}
+
+.labelRuler {
+  height: 22px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.labelClip {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.labelText {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--dim);
+  flex: none;
+}
+
+.lanesScroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  position: relative;
+}
+.panning,
+.panning * {
+  cursor: grabbing !important;
+}
+
+.lanesWrap {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.rulerOuter {
+  height: 22px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.ruler {
+  position: relative;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+.tickMajor {
+  height: 9px;
+  background: var(--dim);
+}
+.tickMinor {
+  height: 5px;
+}
+
+.tickLabel {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.tickLabelFirst {
+  transform: translateX(4px);
+}
+
+.clipOuter {
+  position: relative;
+  padding: 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.clipTrack {
+  position: relative;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.thumbs {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 44%;
+  display: block;
+  pointer-events: none;
+}
+
+.wave {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(16, 19, 15, 0.78);
+  pointer-events: none;
+}
+.shadeL {
+  left: 0;
+}
+.shadeR {
+  right: 0;
+}
+
+.trimFrame {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-top: 2px solid var(--key);
+  border-bottom: 2px solid var(--key);
+  pointer-events: none;
+}
+
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  background: var(--key);
+  cursor: ew-resize;
+  z-index: 3;
+}
+.handle:hover {
+  filter: brightness(90%);
+}
+.handle:active {
+  filter: brightness(75%);
+}
+.handleIn {
+  margin-left: -10px;
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+.handleOut {
+  margin-left: 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+.textRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px 6px;
+}
+
+.playheadTrack {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 10px;
+  right: 10px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.textLane {
+  position: relative;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.textBar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  min-width: 16px;
+  background: var(--fill-neutral);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: grab;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  touch-action: none;
+  z-index: 2;
+}
+.textBar:active {
+  cursor: grabbing;
+}
+.textBarSel {
+  border-color: var(--key);
+  background: rgba(212, 249, 78, 0.16);
+  color: var(--text);
+  z-index: 3;
+}
+
+.barLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 4;
+}
+.edgeL {
+  left: 0;
+}
+.edgeR {
+  right: 0;
+}
+.textBarSel .edge:hover {
+  background: rgba(212, 249, 78, 0.5);
+}
+
+.zoomGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.zoomPct {
+  min-width: 40px;
+  height: 26px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--dim);
+  background: transparent;
+  border-radius: var(--r-sm);
+  font-variant-numeric: tabular-nums;
+}
+.zoomPct:hover:not(:disabled) {
+  background: var(--fill-neutral);
+  color: var(--text);
+  filter: none;
+}
+
+/* Shared playhead cutting across ruler + clip + text lanes */
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+  z-index: 5;
+}
+.playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 10px;
+  height: 10px;
+  background: var(--key);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
