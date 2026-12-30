@@ -6,7 +6,7 @@ Record a vertical slice of your DAW with its sound, then turn it into a 9:16 ree
 
 ## Use it
 
-Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/releases/latest). No install needed. When a newer version comes out, DawReel shows an **Update available** button. To know that, it asks GitHub for the latest version number when it opens; nothing about you or your recordings is sent.
+Download the exe from [Releases](https://github.com/ParshvLimbad/dawreel/releases/latest). No install needed. When a newer version comes out, DawReel shows an **Update available** button. To know that, it asks GitHub for the latest version number when it opens; nothing about you or your recordings is sent. Opening the font picker, or using a Google font, also downloads that font from Google Fonts (the list comes from [Fontsource](https://fontsource.org)); after that it is kept on your computer.
 
 1. Open your project in your DAW, then start DawReel.
 2. Drag the green frame over the part you want. The DAW stays clickable through it.
@@ -63,7 +63,7 @@ Stack Zoom, Pulse, Shake, and Flash together on every kick (or leave it on None)
 ![Zoom, shake and flash](docs/demo/motion.gif)
 
 ### Text
-Edit right on the canvas with drag-and-drop snapping, a floating toolbar, drop shadows, 13 animations, reusable style presets, 18 quick hook ideas, and a searchable Google Fonts picker that caches previews and fonts locally.
+Edit right on the canvas with drag-and-drop snapping, a floating toolbar, drop shadows, 13 animations, reusable style presets, 18 quick hook ideas, and a searchable Google Fonts picker. Fonts are downloaded once and then kept on your computer; the built-in ones never need the internet.
 
 ![On-screen text editor, floating toolbar, presets, and timing bar](docs/demo/text.png)
 
@@ -118,4 +118,6 @@ The page in `src/` does the editing and export. `src-tauri/` is a [Tauri](https:
 
 ## License
 
-MIT. Media encoding uses [Mediabunny](https://mediabunny.dev) (MPL-2.0).
+MIT. Media encoding uses [Mediabunny](https://mediabunny.dev) (MPL-2.0). The DM Sans font is under the [SIL Open Font License](public/fonts/OFL.txt).
+
+The timeline editor, on-screen text tools, export window and settings are by [ASDK](https://github.com/theonlyasdk).

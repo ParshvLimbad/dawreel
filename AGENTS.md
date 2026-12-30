@@ -4,7 +4,7 @@ DawReel is a Tauri v2 desktop app (Windows) that records a 9:16 slice (or full s
 
 ## Stack
 
-- **Frontend:** React 19, TypeScript (strict), Vite 6 (multi-page: `index.html` + `overlay.html`), Zustand 5, Radix UI (`dialog`, `select`, `tabs`, `tooltip`), `lucide-react`, CSS Modules + design tokens, Vitest.
+- **Frontend:** React 19, TypeScript (strict), Vite 8 (multi-page: `index.html` + `overlay.html`), Zustand 5, Radix UI (`dialog`, `select`, `tabs`, `tooltip`), `lucide-react`, CSS Modules + design tokens, Vitest.
 - **Media:** `mediabunny` (MP4 mux/demux, WebCodecs encode/decode) + Web Audio API + Canvas 2D (`OffscreenCanvas`).
 - **Backend (`src-tauri/`):** Rust / Tauri v2 (`main.rs` windows & IPC, `capture.rs` WGC/WASAPI/MF, `share.rs` LAN HTTP + QR, `bridge.js` injected `window.daw`).
 
@@ -49,9 +49,6 @@ npm run dev
 # Full integration selftest inside Tauri (real capture + exports)
 npm test
 
-# Release build and update bin\dawreel.exe (includes --features tauri/custom-protocol)
+# Release build: src-tauri/target/release/dawreel.exe
 npm run dist
-Copy-Item C:\Users\User\.cargo\target\release\dawreel.exe bin\dawreel.exe -Force
 ```
-
-Note: Cargo's release target dir on this machine is `C:\Users\User\.cargo\target\release\dawreel.exe`.
