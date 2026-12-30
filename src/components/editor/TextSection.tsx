@@ -49,6 +49,14 @@ export function TextSection() {
   if (!edit) return null;
 
   const handleAdd = (text = '') => {
+    const st = useEditorStore.getState();
+    // An idea goes into the empty text that is selected, instead of leaving it behind.
+    if (text && st.edit?.texts[st.selectedTextIdx]?.text === '') {
+      st.setEditingText(-1);
+      st.updateText(st.selectedTextIdx, { text }, true);
+      playback.scheduleSave();
+      return;
+    }
     const idx = useEditorStore.getState().addText(text);
     playback.scheduleSave();
     if (!text && idx >= 0) {
