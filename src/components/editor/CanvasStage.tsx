@@ -428,7 +428,7 @@ export function CanvasStage() {
           width={w}
           height={h}
           fill="none"
-          stroke={isSelected ? '#d4f94e' : 'rgba(212,249,78,0.55)'}
+          stroke={isSelected ? '#8cff00' : 'rgba(140,255,0,0.55)'}
           strokeWidth={isSelected ? 1.5 : 1}
           strokeDasharray={isSelected ? undefined : '4 3'}
           rx={3}
@@ -449,8 +449,8 @@ export function CanvasStage() {
                 cx={cx}
                 cy={cy}
                 r={5.5}
-                fill="#d4f94e"
-                stroke="#14180a"
+                fill="#8cff00"
+                stroke="#000000"
                 strokeWidth={1.5}
                 style={{ cursor }}
                 onPointerDown={(e) => startDrag(e, 'size', selectedTextIdx)}
@@ -470,8 +470,8 @@ export function CanvasStage() {
                 width={6}
                 height={20}
                 rx={3}
-                fill="#d4f94e"
-                stroke="#14180a"
+                fill="#8cff00"
+                stroke="#000000"
                 strokeWidth={1}
                 style={{ cursor: 'ew-resize' }}
                 onPointerDown={(e) => startDrag(e, mode, selectedTextIdx)}
@@ -502,7 +502,7 @@ export function CanvasStage() {
       textAlign: m.d.align,
       color: isLightBox && m.d.color.toLowerCase() === '#ffffff' ? '#111111' : m.d.color,
       background:
-        m.d.boxColor || (isLightBox ? 'rgba(255,255,255,0.94)' : 'rgba(16,19,15,0.92)'),
+        m.d.boxColor || (isLightBox ? 'rgba(255,255,255,0.94)' : 'rgba(0,0,0,0.92)'),
       transform: m.d.rotate ? `rotate(${m.d.rotate}deg)` : undefined,
       transformOrigin: 'center center',
     } as const;
@@ -573,7 +573,7 @@ export function CanvasStage() {
         {r &&
           guides.map((g, i) => {
             const color =
-              g.kind === 'center' ? '#d4f94e' : g.kind === 'safe' ? '#5be0a8' : '#8c98ff';
+              g.kind === 'center' ? '#8cff00' : g.kind === 'safe' ? '#8cff00' : '#4c8dff';
             const strokeW = g.kind === 'center' ? 1.5 : 1;
             const dash = g.kind === 'safe' ? '5 4' : undefined;
             if (g.axis === 'x') {
@@ -614,15 +614,15 @@ export function CanvasStage() {
             const my = (p1.y + p2.y) / 2;
             return (
               <g key={i}>
-                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#8c98ff" strokeWidth={1.5} />
-                <rect x={mx - 18} y={my - 9} width={36} height={18} rx={4} fill="#171b15" stroke="#8c98ff" strokeWidth={1} />
+                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#4c8dff" strokeWidth={1.5} />
+                <rect x={mx - 18} y={my - 9} width={36} height={18} rx={4} fill="#121212" stroke="#4c8dff" strokeWidth={1} />
                 <text
                   x={mx}
                   y={my + 4}
                   textAnchor="middle"
-                  fill="#edf0e6"
+                  fill="#ffffff"
                   fontSize="10"
-                  fontFamily="DM Sans, sans-serif"
+                  fontFamily="Geist UI, sans-serif"
                   fontWeight="700"
                 >
                   {gp.px}px

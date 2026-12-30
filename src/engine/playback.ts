@@ -12,6 +12,7 @@ import {
   outLength,
 } from './editorHelpers';
 import { renderReel, type ExportOptions } from './exportReel';
+import { token } from '../lib/theme';
 import { nearestBeat, toFrame } from './timeSnap';
 import { sanitizeLine, trackPlayhead } from './follow';
 import { findKey, loudest, soundChain, type SoundChain } from './sound';
@@ -560,7 +561,9 @@ class PlaybackController {
     x.clearRect(0, 0, targetW, targetH);
 
     // Subtle center baseline in the waveform band
-    x.fillStyle = 'rgba(91, 224, 168, 0.2)';
+    const wave = token('--wave');
+    x.fillStyle = wave;
+    x.globalAlpha = 0.25;
     x.fillRect(0, Math.round(waveMid), targetW, Math.max(1, Math.round(dpr * 0.75)));
 
     const { samples, rate } = media.audio;
@@ -568,8 +571,7 @@ class PlaybackController {
     const span = Math.max(1e-4, tEnd - tStart);
     const samplesPerPx = (span * rate) / targetW;
 
-    // Mint/teal waveform (#5be0a8) — distinct from lime (#d4f94e) trim handles
-    x.fillStyle = '#5be0a8';
+    x.globalAlpha = 1;
     for (let i = 0; i < targetW; i++) {
       const s0 = Math.max(0, Math.floor((tStart + (i / targetW) * span) * rate));
       const s1 = Math.min(totalSamples, Math.max(s0 + 1, Math.floor(s0 + samplesPerPx)));
@@ -585,7 +587,7 @@ class PlaybackController {
     }
 
     // Scene cut markers
-    x.fillStyle = '#ffc53d';
+    x.fillStyle = token('--warn');
     const cutW = Math.max(2, Math.round(2 * dpr));
     for (const q of media.cuts?.slice(1) ?? []) {
       if (q.t < tStart || q.t > tEnd) continue;

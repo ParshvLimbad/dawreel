@@ -160,7 +160,7 @@ export function TextSection() {
 
         if (!sel) {
           return (
-            <div key={i} className={styles.card}>
+            <div key={i} data-motion="grow" className={styles.card}>
               {head}
             </div>
           );
@@ -178,303 +178,305 @@ export function TextSection() {
         };
 
         return (
-          <div key={i} className={`${styles.card} ${styles.selected}`}>
+          <div key={i} data-motion="grow" className={`${styles.card} ${styles.selected}`}>
             {head}
-            <textarea
-              className={styles.textarea}
-              placeholder="Type your text (Enter for new line)"
-              maxLength={240}
-              aria-label="Text"
-              disabled={busy}
-              value={item.text ?? ''}
-              onFocus={() => useEditorStore.getState().pushHistory()}
-              onChange={(e) => update({ text: e.target.value })}
-            />
-            <div className={styles.cardRow}>
-              <Select
-                compact
-                ariaLabel="Text style"
+            <div className={styles.body} data-motion="open">
+              <textarea
+                className={styles.textarea}
+                placeholder="Type your text (Enter for new line)"
+                maxLength={240}
+                aria-label="Text"
                 disabled={busy}
-                value={styleVal}
-                onValueChange={(v) => update({ style: v as TextStyleKey }, true)}
-                options={STYLES.map((s) => ({ value: s, label: s }))}
+                value={item.text ?? ''}
+                onFocus={() => useEditorStore.getState().pushHistory()}
+                onChange={(e) => update({ text: e.target.value })}
               />
-              <Select
-                compact
-                ariaLabel="Text animation"
-                disabled={busy}
-                value={item.move || 'None'}
-                onValueChange={(v) => update({ move: v as TextMoveKey }, true)}
-                options={MOVES.map((m) => ({ value: m, label: m === 'None' ? 'No animation' : m }))}
-              />
-              <FontPicker
-                value={item.font || 'DM Sans'}
-                weight={item.weight ?? 800}
-                disabled={busy}
-                onChange={(font) => update({ font }, true)}
-                onFontReady={() => playback.paint()}
-              />
-              <Select
-                compact
-                ariaLabel="Font weight"
-                disabled={busy}
-                value={String(item.weight ?? 800)}
-                onValueChange={(v) => update({ weight: Number(v) }, true)}
-                options={WEIGHTS.map(([w, lbl]) => ({ value: String(w), label: lbl }))}
-              />
-            </div>
+              <div className={styles.cardRow}>
+                <Select
+                  compact
+                  ariaLabel="Text style"
+                  disabled={busy}
+                  value={styleVal}
+                  onValueChange={(v) => update({ style: v as TextStyleKey }, true)}
+                  options={STYLES.map((s) => ({ value: s, label: s }))}
+                />
+                <Select
+                  compact
+                  ariaLabel="Text animation"
+                  disabled={busy}
+                  value={item.move || 'None'}
+                  onValueChange={(v) => update({ move: v as TextMoveKey }, true)}
+                  options={MOVES.map((m) => ({ value: m, label: m === 'None' ? 'No animation' : m }))}
+                />
+                <FontPicker
+                  value={item.font || 'DM Sans'}
+                  weight={item.weight ?? 800}
+                  disabled={busy}
+                  onChange={(font) => update({ font }, true)}
+                  onFontReady={() => playback.paint()}
+                />
+                <Select
+                  compact
+                  ariaLabel="Font weight"
+                  disabled={busy}
+                  value={String(item.weight ?? 800)}
+                  onValueChange={(v) => update({ weight: Number(v) }, true)}
+                  options={WEIGHTS.map(([w, lbl]) => ({ value: String(w), label: lbl }))}
+                />
+              </div>
 
-            <div className={styles.cardRow}>
-              <Tooltip label="Align text left">
-                <button
-                  type="button"
-                  className={`${styles.alignBtn} ${alignCur === 'left' ? 'on' : ''}`}
-                  aria-label="Align text left"
-                  disabled={busy}
-                  onClick={() => update({ align: 'left' }, true)}
-                >
-                  <AlignLeft size={14} strokeWidth={2.25} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label="Align text center">
-                <button
-                  type="button"
-                  className={`${styles.alignBtn} ${alignCur === 'center' ? 'on' : ''}`}
-                  aria-label="Align text center"
-                  disabled={busy}
-                  onClick={() => update({ align: 'center' }, true)}
-                >
-                  <AlignCenter size={14} strokeWidth={2.25} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label="Align text right">
-                <button
-                  type="button"
-                  className={`${styles.alignBtn} ${alignCur === 'right' ? 'on' : ''}`}
-                  aria-label="Align text right"
-                  disabled={busy}
-                  onClick={() => update({ align: 'right' }, true)}
-                >
-                  <AlignRight size={14} strokeWidth={2.25} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label="Center horizontally on canvas">
-                <button type="button" className="sm" disabled={busy} onClick={() => update({ x: 0.5 }, true)}>
-                  Center X
-                </button>
-              </Tooltip>
-              <Tooltip label="Center vertically on canvas">
-                <button type="button" className="sm" disabled={busy} onClick={() => update({ y: 0.5 }, true)}>
-                  Center Y
-                </button>
-              </Tooltip>
-              <Tooltip label="Text color">
-                <label>
-                  Text
-                  <ColorField
-                    label="Text color"
+              <div className={styles.cardRow}>
+                <Tooltip label="Align text left">
+                  <button
+                    type="button"
+                    className={`${styles.alignBtn} ${alignCur === 'left' ? 'on' : ''}`}
+                    aria-label="Align text left"
                     disabled={busy}
-                    value={item.color || '#ffffff'}
-                    onStart={() => useEditorStore.getState().pushHistory()}
-                    onChange={(hex) => update({ color: hex })}
-                  />
-                </label>
-              </Tooltip>
-              {isOutline && (
-                <Tooltip label="Outline color">
+                    onClick={() => update({ align: 'left' }, true)}
+                  >
+                    <AlignLeft size={14} strokeWidth={2.25} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Align text center">
+                  <button
+                    type="button"
+                    className={`${styles.alignBtn} ${alignCur === 'center' ? 'on' : ''}`}
+                    aria-label="Align text center"
+                    disabled={busy}
+                    onClick={() => update({ align: 'center' }, true)}
+                  >
+                    <AlignCenter size={14} strokeWidth={2.25} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Align text right">
+                  <button
+                    type="button"
+                    className={`${styles.alignBtn} ${alignCur === 'right' ? 'on' : ''}`}
+                    aria-label="Align text right"
+                    disabled={busy}
+                    onClick={() => update({ align: 'right' }, true)}
+                  >
+                    <AlignRight size={14} strokeWidth={2.25} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Center horizontally on canvas">
+                  <button type="button" className="sm" disabled={busy} onClick={() => update({ x: 0.5 }, true)}>
+                    Center X
+                  </button>
+                </Tooltip>
+                <Tooltip label="Center vertically on canvas">
+                  <button type="button" className="sm" disabled={busy} onClick={() => update({ y: 0.5 }, true)}>
+                    Center Y
+                  </button>
+                </Tooltip>
+                <Tooltip label="Text color">
                   <label>
-                    Line
+                    Text
                     <ColorField
-                      label="Outline color"
+                      label="Text color"
                       disabled={busy}
-                      value={item.strokeColor || '#000000'}
+                      value={item.color || '#ffffff'}
                       onStart={() => useEditorStore.getState().pushHistory()}
-                      onChange={(hex) => update({ strokeColor: hex })}
+                      onChange={(hex) => update({ color: hex })}
                     />
                   </label>
                 </Tooltip>
-              )}
-              {isBox && (
-                <Tooltip label="Box background color">
-                  <label>
-                    Box
-                    <ColorField
-                      label="Box color"
-                      disabled={busy}
-                      value={item.boxColor || (styleVal === 'Dark box' ? '#0c0e0a' : '#ffffff')}
-                      onStart={() => useEditorStore.getState().pushHistory()}
-                      onChange={(hex) => update({ boxColor: hex })}
-                    />
-                  </label>
-                </Tooltip>
-              )}
-              <TextShadowPopover
-                item={item}
-                disabled={busy}
-                onUpdate={update}
-                onStartEdit={() => useEditorStore.getState().pushHistory()}
-              />
-            </div>
+                {isOutline && (
+                  <Tooltip label="Outline color">
+                    <label>
+                      Line
+                      <ColorField
+                        label="Outline color"
+                        disabled={busy}
+                        value={item.strokeColor || '#000000'}
+                        onStart={() => useEditorStore.getState().pushHistory()}
+                        onChange={(hex) => update({ strokeColor: hex })}
+                      />
+                    </label>
+                  </Tooltip>
+                )}
+                {isBox && (
+                  <Tooltip label="Box background color">
+                    <label>
+                      Box
+                      <ColorField
+                        label="Box color"
+                        disabled={busy}
+                        value={item.boxColor || (styleVal === 'Dark box' ? '#0c0e0a' : '#ffffff')}
+                        onStart={() => useEditorStore.getState().pushHistory()}
+                        onChange={(hex) => update({ boxColor: hex })}
+                      />
+                    </label>
+                  </Tooltip>
+                )}
+                <TextShadowPopover
+                  item={item}
+                  disabled={busy}
+                  onUpdate={update}
+                  onStartEdit={() => useEditorStore.getState().pushHistory()}
+                />
+              </div>
 
-            <div className={styles.gridSm}>
-              <label className={styles.slideSm}>
-                <span>Size</span>
-                <input
-                  type="range"
-                  min={20}
-                  max={240}
-                  disabled={busy}
-                  value={item.size ?? 84}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) => update({ size: Number(e.target.value) })}
-                />
-              </label>
-              <label className={styles.slideSm}>
-                <span>Width</span>
-                <input
-                  type="range"
-                  min={0.2}
-                  max={0.96}
-                  step={0.01}
-                  disabled={busy}
-                  value={item.maxW ?? 0.84}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) => update({ maxW: Number(e.target.value) })}
-                />
-              </label>
-              <label className={styles.slideSm}>
-                <span>Line gap</span>
-                <input
-                  type="range"
-                  min={0.9}
-                  max={1.8}
-                  step={0.02}
-                  disabled={busy}
-                  value={item.lineH ?? 1.22}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) => update({ lineH: Number(e.target.value) })}
-                />
-              </label>
-              <label className={styles.slideSm}>
-                <span>Rotate</span>
-                <input
-                  type="range"
-                  min={-45}
-                  max={45}
-                  step={1}
-                  disabled={busy}
-                  value={item.rotate ?? 0}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) => update({ rotate: Number(e.target.value) })}
-                />
-              </label>
-              <label className={styles.slideSm}>
-                <span>Opacity</span>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={1}
-                  step={0.02}
-                  disabled={busy}
-                  value={item.opacity ?? 1}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) => update({ opacity: Number(e.target.value) })}
-                />
-              </label>
-              {isBox && (
+              <div className={styles.gridSm}>
                 <label className={styles.slideSm}>
-                  Radius
+                  <span>Size</span>
                   <input
                     type="range"
-                    min={0}
-                    max={48}
-                    step={1}
+                    min={20}
+                    max={240}
                     disabled={busy}
-                    value={item.boxRadius ?? 14}
+                    value={item.size ?? 84}
                     onFocus={() => useEditorStore.getState().pushHistory()}
-                    onChange={(e) => update({ boxRadius: Number(e.target.value) })}
+                    onChange={(e) => update({ size: Number(e.target.value) })}
                   />
                 </label>
-              )}
-            </div>
+                <label className={styles.slideSm}>
+                  <span>Width</span>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={0.96}
+                    step={0.01}
+                    disabled={busy}
+                    value={item.maxW ?? 0.84}
+                    onFocus={() => useEditorStore.getState().pushHistory()}
+                    onChange={(e) => update({ maxW: Number(e.target.value) })}
+                  />
+                </label>
+                <label className={styles.slideSm}>
+                  <span>Line gap</span>
+                  <input
+                    type="range"
+                    min={0.9}
+                    max={1.8}
+                    step={0.02}
+                    disabled={busy}
+                    value={item.lineH ?? 1.22}
+                    onFocus={() => useEditorStore.getState().pushHistory()}
+                    onChange={(e) => update({ lineH: Number(e.target.value) })}
+                  />
+                </label>
+                <label className={styles.slideSm}>
+                  <span>Rotate</span>
+                  <input
+                    type="range"
+                    min={-45}
+                    max={45}
+                    step={1}
+                    disabled={busy}
+                    value={item.rotate ?? 0}
+                    onFocus={() => useEditorStore.getState().pushHistory()}
+                    onChange={(e) => update({ rotate: Number(e.target.value) })}
+                  />
+                </label>
+                <label className={styles.slideSm}>
+                  <span>Opacity</span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.02}
+                    disabled={busy}
+                    value={item.opacity ?? 1}
+                    onFocus={() => useEditorStore.getState().pushHistory()}
+                    onChange={(e) => update({ opacity: Number(e.target.value) })}
+                  />
+                </label>
+                {isBox && (
+                  <label className={styles.slideSm}>
+                    Radius
+                    <input
+                      type="range"
+                      min={0}
+                      max={48}
+                      step={1}
+                      disabled={busy}
+                      value={item.boxRadius ?? 14}
+                      onFocus={() => useEditorStore.getState().pushHistory()}
+                      onChange={(e) => update({ boxRadius: Number(e.target.value) })}
+                    />
+                  </label>
+                )}
+              </div>
 
-            <div className={styles.cardRow}>
-              <label>
-                From
-                <input
-                  type="number"
-                  className={styles.sec}
-                  min={0}
-                  step={0.1}
+              <div className={styles.cardRow}>
+                <label>
+                  From
+                  <input
+                    type="number"
+                    className={styles.sec}
+                    min={0}
+                    step={0.1}
+                    disabled={busy}
+                    value={item.from ?? 0}
+                    onFocus={() => useEditorStore.getState().pushHistory()}
+                    onChange={(e) => update({ from: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)) })}
+                  />
+                  s
+                </label>
+                <Tooltip label="Set start time to current playhead">
+                  <button type="button" className="sm" disabled={busy} onClick={() => update({ from: nowRel() }, true)}>
+                    Now
+                  </button>
+                </Tooltip>
+                <label>
+                  to
+                  <input
+                    type="number"
+                    className={styles.sec}
+                    min={0}
+                    step={0.1}
+                    placeholder="end"
+                    disabled={busy}
+                    value={item.to ?? ''}
+                    onFocus={() => useEditorStore.getState().pushHistory()}
+                    onChange={(e) =>
+                      update({ to: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })
+                    }
+                  />
+                  s
+                </label>
+                <Tooltip label="Set end time to current playhead">
+                  <button
+                    type="button"
+                    className="sm"
+                    disabled={busy}
+                    onClick={() => update({ to: Math.max((item.from ?? 0) + 0.1, nowRel()) }, true)}
+                  >
+                    Now
+                  </button>
+                </Tooltip>
+                <span className="grow" />
+                <TextPresetsPopover
+                  currentItem={item}
                   disabled={busy}
-                  value={item.from ?? 0}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) => update({ from: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)) })}
+                  onApply={(style) => update(style, true)}
+                  onFontReady={() => playback.paint()}
                 />
-                s
-              </label>
-              <Tooltip label="Set start time to current playhead">
-                <button type="button" className="sm" disabled={busy} onClick={() => update({ from: nowRel() }, true)}>
-                  Now
-                </button>
-              </Tooltip>
-              <label>
-                to
-                <input
-                  type="number"
-                  className={styles.sec}
-                  min={0}
-                  step={0.1}
-                  placeholder="end"
-                  disabled={busy}
-                  value={item.to ?? ''}
-                  onFocus={() => useEditorStore.getState().pushHistory()}
-                  onChange={(e) =>
-                    update({ to: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })
-                  }
-                />
-                s
-              </label>
-              <Tooltip label="Set end time to current playhead">
-                <button
-                  type="button"
-                  className="sm"
-                  disabled={busy}
-                  onClick={() => update({ to: Math.max((item.from ?? 0) + 0.1, nowRel()) }, true)}
-                >
-                  Now
-                </button>
-              </Tooltip>
-              <span className="grow" />
-              <TextPresetsPopover
-                currentItem={item}
-                disabled={busy}
-                onApply={(style) => update(style, true)}
-                onFontReady={() => playback.paint()}
-              />
-              <Tooltip label="Copy text style">
-                <button
-                  type="button"
-                  className="sm"
-                  disabled={busy}
-                  onClick={() => useEditorStore.getState().copyTextStyle(i)}
-                >
-                  Copy style
-                </button>
-              </Tooltip>
-              <Tooltip label="Paste copied style onto this layer">
-                <button
-                  type="button"
-                  className="sm"
-                  disabled={busy || !copiedStyle}
-                  onClick={() => {
-                    useEditorStore.getState().pasteTextStyle(i);
-                    playback.scheduleSave();
-                  }}
-                >
-                  Paste
-                </button>
-              </Tooltip>
+                <Tooltip label="Copy text style">
+                  <button
+                    type="button"
+                    className="sm"
+                    disabled={busy}
+                    onClick={() => useEditorStore.getState().copyTextStyle(i)}
+                  >
+                    Copy style
+                  </button>
+                </Tooltip>
+                <Tooltip label="Paste copied style onto this layer">
+                  <button
+                    type="button"
+                    className="sm"
+                    disabled={busy || !copiedStyle}
+                    onClick={() => {
+                      useEditorStore.getState().pasteTextStyle(i);
+                      playback.scheduleSave();
+                    }}
+                  >
+                    Paste
+                  </button>
+                </Tooltip>
+              </div>
             </div>
           </div>
         );

@@ -42,14 +42,14 @@
 .content {
   z-index: 9500;
   width: 248px;
-  background: var(--surface);
+  background: var(--popover);
   border: 1px solid var(--line);
-  border-radius: 10px; /* inner 6px + pad 4px */
+  border-radius: var(--r-card);
   padding: var(--s1);
   display: flex;
   flex-direction: column;
   gap: var(--s1);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-pop);
   outline: none;
 }
 
@@ -134,7 +134,7 @@
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font: 400 var(--fs-sm)/1.2 'DM Sans', sans-serif;
+  font: 400 var(--fs-sm)/1.2 var(--font);
   text-align: left;
   cursor: pointer;
 }
@@ -150,7 +150,7 @@
 .itemOn:hover:not(:disabled) {
   background: var(--key);
   color: var(--on-key);
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 
 .checkSlot {

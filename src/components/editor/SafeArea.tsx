@@ -13,7 +13,7 @@ export function SafeArea({ x, y, scale, w, h }: { x: number; y: number; scale: n
   const s = safeZoneRect(w, h);
   const tall = h / w > 1.5;
   return (
-    <svg x={x} y={y} width={w * scale} height={h * scale} viewBox={`0 0 ${w} ${h}`} data-safe-area>
+    <svg x={x} y={y} width={w * scale} height={h * scale} viewBox={`0 0 ${w} ${h}`} data-safe-area data-motion="fade">
       <path
         d={`M0 0H${w}V${h}H0ZM${s.left} ${s.top}V${s.bottom}H${s.right}V${s.top}Z`}
         fill="rgba(0,0,0,0.42)"
@@ -26,12 +26,12 @@ export function SafeArea({ x, y, scale, w, h }: { x: number; y: number; scale: n
         height={s.bottom - s.top}
         rx={14}
         fill="none"
-        stroke="#5be0a8"
+        stroke="#8cff00"
         strokeWidth={4}
         strokeDasharray="20 14"
       />
       {tall && (
-        <g fill="#fff" color="#fff" fontFamily="DM Sans, system-ui, sans-serif" fontWeight={600}>
+        <g fill="#fff" color="#fff" fontFamily="Geist UI, system-ui, sans-serif" fontWeight={600}>
           <text x={s.left} y={136} fontSize={56} fontWeight={700}>
             Reels
           </text>
@@ -45,10 +45,10 @@ export function SafeArea({ x, y, scale, w, h }: { x: number; y: number; scale: n
             </g>
           ))}
           <Ellipsis x={972} y={1568} size={64} />
-          <rect x={970} y={1670} width={68} height={68} rx={16} fill="#3a4036" stroke="#fff" strokeWidth={4} />
+          <rect x={970} y={1670} width={68} height={68} rx={16} fill="#333333" stroke="#fff" strokeWidth={4} />
           <Music2 x={985} y={1685} size={38} />
 
-          <circle cx={s.left + 38} cy={1600} r={36} fill="#3a4036" stroke="#fff" strokeWidth={4} />
+          <circle cx={s.left + 38} cy={1600} r={36} fill="#333333" stroke="#fff" strokeWidth={4} />
           <circle cx={s.left + 38} cy={1590} r={12} />
           <path d={`M${s.left + 16} 1622a22 18 0 0 1 44 0Z`} />
           <text x={s.left + 96} y={1613} fontSize={38} fontWeight={700}>

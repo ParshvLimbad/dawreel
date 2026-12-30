@@ -39,7 +39,7 @@ export function TextShadowPopover({
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
+        <Popover.Content data-motion="pop"
           className={styles.content}
           side="bottom"
           align="start"

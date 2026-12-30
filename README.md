@@ -118,6 +118,6 @@ The page in `src/` does the editing and export. `src-tauri/` is a [Tauri](https:
 
 ## License
 
-MIT. Media encoding uses [Mediabunny](https://mediabunny.dev) (MPL-2.0). The DM Sans font is under the [SIL Open Font License](public/fonts/OFL.txt).
+MIT. Media encoding uses [Mediabunny](https://mediabunny.dev) (MPL-2.0). Animations use [GSAP](https://gsap.com) under its own [no-charge license](https://gsap.com/standard-license). The Geist and DM Sans fonts are under the [SIL Open Font License](public/fonts/OFL.txt).
 
 The timeline editor, on-screen text tools, export window and settings are by [ASDK](https://github.com/theonlyasdk).

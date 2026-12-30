@@ -1,6 +1,8 @@
 import type { DawNative, DawNativeJob, Region } from '../types/daw';
 import type {
   DisplayInfo,
+  FolderList,
+  FolderPlace,
   MicInfo,
   OverlayLayoutState,
   RecordingOverlayState,
@@ -30,6 +32,9 @@ interface IpcCommands {
   'app-version': { args: []; result: string };
   'default-export-dir': { args: []; result: string };
   'pick-folder': { args: [string?]; result: string | null };
+  'folder-places': { args: []; result: FolderPlace[] };
+  'folder-list': { args: [string]; result: FolderList };
+  'folder-new': { args: [string, string]; result: string };
   'set-export-dir': { args: [string | null]; result: null };
   'update-open': { args: []; result: null };
   'reel-create': {
@@ -138,6 +143,10 @@ export async function ipc<K extends keyof IpcCommands>(
       return 'C:\\Users\\You\\Videos\\DawReel' as IpcCommands[K]['result'];
     case 'pick-folder':
       return null as IpcCommands[K]['result'];
+    case 'folder-places':
+      return [{ name: 'Videos', path: 'C:\\Users\\You\\Videos' }] as IpcCommands[K]['result'];
+    case 'folder-list':
+      return { path: String(args[0] ?? ''), parent: null, folders: [] } as unknown as IpcCommands[K]['result'];
     case 'displays':
       return [{ id: 0, label: '1: 1920×1080', current: true }] as IpcCommands[K]['result'];
     case 'microphones':

@@ -93,7 +93,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(237, 240, 230, 0.08) 50%,
+    color-mix(in srgb, var(--text) 8%, transparent) 50%,
     transparent 100%
   );
   animation: shimmer 1.25s ease-in-out infinite;
@@ -132,8 +132,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bone::after {
-    animation: none;
-  }
+:global(:root[data-still]) .bone::after {
+  animation: none;
 }

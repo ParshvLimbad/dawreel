@@ -13,14 +13,14 @@ DawReel is a Tauri v2 desktop app (Windows) that records a 9:16 slice (or full s
 1. **Keep 60fps loops outside React render.** Preview rendering, `OffscreenCanvas` drag caching, `requestAnimationFrame` coalescing, Web Audio playback, and live capture polling live in `src/engine/playback.ts` and `src/engine/captureController.ts`. They read/write Zustand via `getState()`.
 2. **Engine modules are pure TypeScript.** `src/engine/{draw,visuals,sound,snap,follow,parts,update}.ts` have zero React imports and must stay directly usable in export & Vitest.
 3. **All Tauri IPC goes through `src/lib/ipc.ts`.** When adding a Rust command in `src-tauri/src/main.rs`, add its typed signature to `IpcCommands` in `src/lib/ipc.ts`.
-4. **Design rules:** Use tokens in `src/styles/tokens.css`, DM Sans (self-hosted in `public/fonts/`), nested radii (`outer = inner + gap`), borderless solid buttons (`brightness(115%)` dark / `90%` light hover, `brightness(70%)` press), custom round checkboxes, and Windows 11 dark-mode window controls in `TitleBar.tsx`.
+4. **Design rules:** Use tokens in `src/styles/tokens.css` (dark and light), Geist for the app and DM Sans for reels (both self-hosted in `public/fonts/`), nested radii (`outer = inner + gap`), borderless solid buttons (`brightness(115%)` dark / `90%` light hover, `brightness(70%)` press), custom round checkboxes, and Windows 11 dark-mode window controls in `TitleBar.tsx`. Movement goes through `data-motion` and `src/lib/motion.ts` (GSAP), not CSS transitions.
 5. **No monkey-patching native DOM.** Use the Radix-backed primitives in `src/components/ui/`.
 
 ## Folder Map
 
 ```text
 index.html / overlay.html     # Vite multi-page entries
-public/fonts/                 # DM Sans woff2 fonts
+public/fonts/                 # Geist and DM Sans woff2 fonts
 src/
   main.tsx / App.tsx          # Main window shell (lazy-loads selftest.ts on ?selftest)
   overlay/                    # Transparent floating capture frame window

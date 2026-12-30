@@ -229,6 +229,35 @@ fn ask<T>(st: &App, make: impl FnOnce(std::sync::mpsc::Sender<Res<T>>) -> Cmd) -
 
 fn panel(app: &AppHandle) -> Res<WebviewWindow> { app.get_webview_window("main").ok_or_else(|| "No window".into()) }
 
+/// Where to start looking for a folder: the usual ones, then the drives.
+fn places(app: &AppHandle, st: &App) -> Value {
+    let p = app.path();
+    let usual = [("DawReel", Ok(st.videos.clone())), ("Videos", p.video_dir()), ("Desktop", p.desktop_dir()), ("Documents", p.document_dir()), ("Downloads", p.download_dir())];
+    #[allow(unused_mut)]
+    let mut list: Vec<Value> = usual.into_iter().filter_map(|(name, dir)| dir.ok().filter(|d| d.is_dir()).map(|d| json!({ "name": name, "path": d.display().to_string() }))).collect();
+    #[cfg(windows)]
+    list.extend(os::drives().into_iter().map(|d| json!({ "name": format!("Drive {}", &d[..2]), "path": d, "drive": true })));
+    json!(list)
+}
+
+fn hidden(e: &std::fs::DirEntry) -> bool {
+    #[cfg(windows)]
+    { use std::os::windows::fs::MetadataExt; e.metadata().map_or(true, |m| m.file_attributes() & 0x6 != 0) } // hidden or system
+    #[cfg(not(windows))]
+    { e.file_name().to_string_lossy().starts_with('.') }
+}
+
+/// The folders in a folder, or in the nearest one above it that exists.
+fn folders(path: &str) -> Res<Value> {
+    let mut dir = PathBuf::from(path);
+    while !dir.is_dir() { if !dir.pop() { return Err("This folder or drive is not available.".into()); } }
+    let entries = std::fs::read_dir(&dir).map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { "You are not allowed to open this folder.".into() } else { text(e) })?;
+    let mut found: Vec<(String, String)> = entries.flatten().filter(|e| !hidden(e) && e.path().is_dir()).map(|e| (e.file_name().to_string_lossy().into_owned(), e.path().display().to_string())).collect();
+    found.sort_by_key(|(name, _)| name.to_lowercase());
+    let list: Vec<Value> = found.into_iter().map(|(name, path)| json!({ "name": name, "path": path })).collect();
+    Ok(json!({ "path": dir.display().to_string(), "parent": dir.parent().map(|p| p.display().to_string()), "folders": list }))
+}
+
 #[tauri::command(async)]
 fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Value> {
     let arg = args.first().cloned().unwrap_or(Value::Null);
@@ -306,6 +335,20 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         "share-stop" => { *st.share.lock().unwrap() = None; ok }
         "app-version" => Ok(json!(app.package_info().version.to_string())),
         "default-export-dir" => Ok(json!(st.videos.display().to_string())),
+        "folder-places" => Ok(places(&app, &st)),
+        "folder-list" => folders(&id),
+        "folder-new" => {
+            let name = args.get(1).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if name.is_empty() || name.ends_with('.') || name.contains(|c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c)) { return Err("A folder cannot have that name.".into()); }
+            let dir = PathBuf::from(&id).join(name);
+            std::fs::create_dir(&dir).map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => "There is already something with that name here.".to_string(),
+                std::io::ErrorKind::PermissionDenied => "You are not allowed to make a folder here.".to_string(),
+                _ => text(e),
+            })?;
+            Ok(json!(dir.display().to_string()))
+        }
+        #[cfg(target_os = "macos")] // everywhere else the page has its own
         "pick-folder" => {
             let init = arg.as_str().map(str::to_string);
             Ok(json!(os::pick_folder(init.as_deref())))
@@ -457,11 +500,11 @@ fn main() {
                 if let Some(d) = &own { w.data_directory(d.clone()) } else { w }
                 .initialization_script(format!("window.__MAC = {};\n{}", cfg!(target_os = "macos"), include_str!("../bridge.js")))
                     .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled).accept_first_mouse(true).visible_on_all_workspaces(cfg!(target_os = "macos"))
-                .decorations(false).resizable(false).always_on_top(true).content_protected(!visible)
+                .decorations(false).resizable(false).always_on_top(true).content_protected(!visible).enable_clipboard_access() // for Paste in the text menu
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
             };
             let url = st.test.as_ref().map_or("index.html".into(), |t| format!("index.html?{t}"));
-            let main = page("main", &url).title("DawReel").inner_size(PANEL.0, PANEL.1).visible(false).background_color(tauri::window::Color(16, 19, 15, 255)).build()?;
+            let main = page("main", &url).title("DawReel").inner_size(PANEL.0, PANEL.1).visible(false).background_color(tauri::window::Color(0, 0, 0, 255)).build()?;
             if let Some(m) = main.primary_monitor()? {
                 let (a, k) = (m.work_area(), m.scale_factor());
                 let size = LogicalSize::new(PANEL.0, PANEL.1).to_physical::<i32>(k);

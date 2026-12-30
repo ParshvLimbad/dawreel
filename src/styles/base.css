@@ -17,7 +17,7 @@ body,
 body {
   background: var(--bg);
   color: var(--text);
-  font: 400 var(--fs-sm)/1.5 'DM Sans', sans-serif;
+  font: 400 var(--fs-sm)/1.5 var(--font);
   user-select: none;
   text-wrap: pretty;
   border: 1px solid var(--line);
@@ -27,19 +27,6 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-body:not(.overlay-body) #root {
-  animation: appFadeIn 240ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@keyframes appFadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 body.overlay-body {
@@ -63,6 +50,8 @@ button {
   padding: var(--s2) var(--s3);
   cursor: pointer;
   white-space: nowrap;
+  /* Colours only: movement belongs to src/lib/motion.ts */
+  transition: background-color 140ms ease-out, color 140ms ease-out, filter 140ms ease-out;
 }
 button svg {
   flex: none;
@@ -87,7 +76,7 @@ button.accent {
 }
 button.big:hover:not(:disabled),
 button.accent:hover:not(:disabled) {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 button.big:active:not(:disabled),
 button.accent:active:not(:disabled) {
@@ -105,7 +94,7 @@ button.big.rec-on {
   color: var(--on-rec);
 }
 button.big.rec-on:hover:not(:disabled) {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 button.big.rec-on:active:not(:disabled) {
   filter: brightness(70%);
@@ -137,7 +126,7 @@ button.on {
   font-weight: 700;
 }
 button.on:hover:not(:disabled) {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 button.on:active:not(:disabled) {
   filter: brightness(70%);
@@ -204,7 +193,7 @@ input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--dim) 65%, transparent);
   border-radius: 999px;
   background: var(--bg);
   cursor: pointer;
@@ -220,13 +209,12 @@ input[type='checkbox']:active:not(:disabled) {
 input[type='checkbox']:checked {
   background: var(--key);
   border-color: var(--key);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%2314180a' d='M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E");
-  background-size: 10px 10px;
+  background-image: var(--tick);
   background-repeat: no-repeat;
   background-position: center;
 }
 input[type='checkbox']:checked:hover:not(:disabled) {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 input[type='checkbox']:disabled {
   opacity: 0.45;
@@ -254,6 +242,17 @@ input[type='checkbox']:disabled {
 :focus-visible {
   outline: 2px solid var(--key);
   outline-offset: 2px;
+}
+/* See lib/focusRing.ts. Text fields always show where typing goes. */
+:root:not([data-tabbing]) :focus-visible:not(input[type='text'], input[type='number'], textarea) {
+  outline: none !important;
+}
+/* A field has a border already: colour that one instead of drawing a second around it. */
+input[type='text']:focus-visible,
+input[type='number']:focus-visible,
+textarea:focus-visible {
+  outline: 1px solid var(--key);
+  outline-offset: -1px;
 }
 
 /* Typography & layout helpers */
@@ -367,11 +366,34 @@ p {
   margin-bottom: var(--s2);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition: none !important;
-    animation: none !important;
-  }
+:root[data-still] *,
+:root[data-still] *::before,
+:root[data-still] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+.text-menu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 132px;
+  padding: var(--s1);
+  background: var(--popover);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+.text-menu button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 6px var(--s2);
+  background: transparent;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+}
+.text-menu button:hover:not(:disabled) {
+  background: var(--fill-neutral);
+  filter: none;
 }

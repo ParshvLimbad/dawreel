@@ -246,3 +246,15 @@ export interface SnapResult {
   guides: SnapGuide[];
   gaps: SnapGap[];
 }
+
+export interface FolderPlace {
+  name: string;
+  path: string;
+  drive?: boolean;
+}
+
+export interface FolderList {
+  path: string;
+  parent: string | null;
+  folders: FolderPlace[];
+}

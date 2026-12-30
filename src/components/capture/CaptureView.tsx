@@ -80,7 +80,7 @@ export function CaptureView() {
     .join(' ');
 
   return (
-    <main className={styles.capture}>
+    <main className={styles.capture} data-motion="view" data-motion-list>
       <ButtonGroup className={styles.modeGroup}>
         <button
           type="button"
@@ -158,7 +158,7 @@ export function CaptureView() {
       </Tooltip>
 
       {rec.on && (
-        <div className="row gap">
+        <div className="row gap" data-motion="open">
           <Tooltip label="Pause or resume (Ctrl+Shift+F8)">
             <button
               type="button"
@@ -189,7 +189,7 @@ export function CaptureView() {
       )}
 
       {note && (
-        <p className={styles.note} role="status">
+        <p className={styles.note} data-motion="open" role="status">
           <span>{note.text}</span>
           {note.showId && (
             <Tooltip label="Open in File Explorer">
@@ -215,6 +215,7 @@ export function CaptureView() {
           <button
             type="button"
             className={`wide ${styles.replayBtn}`}
+            data-motion="open"
             disabled={!replayReady || busy || rec.on}
             onClick={() => void captureController.saveReplay()}
           >

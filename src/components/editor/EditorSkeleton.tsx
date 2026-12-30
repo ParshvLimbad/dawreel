@@ -2,7 +2,7 @@ import styles from './EditorSkeleton.module.css';
 
 export function EditorSkeleton() {
   return (
-    <main className={styles.editor} aria-label="Loading editor" aria-busy="true">
+    <main className={styles.editor} data-motion="view" aria-label="Loading editor" aria-busy="true">
       <div className={styles.workspace}>
         <section className={styles.preview}>
           <div className={`${styles.bone} ${styles.canvasBone}`} />

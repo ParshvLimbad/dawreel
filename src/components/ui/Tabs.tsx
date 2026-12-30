@@ -1,6 +1,7 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { glide, gsap, still } from '../../lib/motion';
 import styles from './Tabs.module.css';
 
 export interface TabItem {
@@ -26,10 +27,8 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
   const [overflow, setOverflow] = useState(false);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(true);
-  const [height, setHeight] = useState<number | undefined>(undefined);
-  const [animateHeight, setAnimateHeight] = useState(false);
-  const [ind, setInd] = useState<{ left: number; width: number } | null>(null);
-  const [animateInd, setAnimateInd] = useState(false);
+  const panelsRef = useRef<HTMLDivElement>(null);
+  const indRef = useRef<HTMLSpanElement>(null);
   const [hoveringActive, setHoveringActive] = useState(false);
 
   const updateScroll = useCallback(() => {
@@ -47,11 +46,8 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
     const left = el.offsetLeft;
     const width = el.offsetWidth;
     if (width > 0) {
-      setInd({ left, width });
-      if (!hasMeasuredIndRef.current) {
-        hasMeasuredIndRef.current = true;
-        requestAnimationFrame(() => setAnimateInd(true));
-      }
+      glide(indRef.current, { x: left, width }, !hasMeasuredIndRef.current);
+      hasMeasuredIndRef.current = true;
     }
   }, [active]);
 
@@ -74,13 +70,20 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
   useLayoutEffect(() => {
     const node = measureRef.current;
     if (!node) return;
-    const next = Math.ceil(node.getBoundingClientRect().height);
+    const next = node.offsetHeight;
     if (next > 0) {
-      setHeight(next);
-      if (!hasMeasuredRef.current) {
-        hasMeasuredRef.current = true;
-        requestAnimationFrame(() => setAnimateHeight(true));
+      glide(panelsRef.current, { height: next }, !hasMeasuredRef.current);
+      if (hasMeasuredRef.current && !still()) {
+        gsap.from(node.querySelectorAll('[data-state="active"] > *'), {
+          y: 6,
+          opacity: 0,
+          duration: 0.25,
+          ease: 'power3.out',
+          stagger: 0.02,
+          clearProps: 'transform,opacity',
+        });
       }
+      hasMeasuredRef.current = true;
     }
   }, [active]);
 
@@ -88,8 +91,8 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
     const node = measureRef.current;
     if (!node) return;
     const ro = new ResizeObserver(() => {
-      const next = Math.ceil(node.getBoundingClientRect().height);
-      if (next > 0) setHeight(next);
+      const next = node.offsetHeight;
+      if (next > 0) glide(panelsRef.current, { height: next });
     });
     ro.observe(node);
     return () => ro.disconnect();
@@ -107,7 +110,6 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
 
   const indicatorClass = [
     styles.indicator,
-    animateInd && styles.indicatorAnimate,
     hoveringActive && styles.indicatorDim,
   ]
     .filter(Boolean)
@@ -142,16 +144,7 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
           aria-label={ariaLabel}
           onScroll={updateScroll}
         >
-          {ind && (
-            <span
-              className={indicatorClass}
-              aria-hidden="true"
-              style={{
-                width: ind.width,
-                transform: `translateX(${ind.left}px)`,
-              }}
-            />
-          )}
+          <span ref={indRef} className={indicatorClass} aria-hidden="true" />
           {items.map((item) => {
             const isActive = item.value === active;
             return (
@@ -194,10 +187,7 @@ export function Tabs({ items, defaultValue, ariaLabel }: TabsProps) {
           </button>
         )}
       </div>
-      <div
-        className={animateHeight ? `${styles.panels} ${styles.panelsAnimate}` : styles.panels}
-        style={height !== undefined ? { height } : undefined}
-      >
+      <div ref={panelsRef} className={styles.panels}>
         <div ref={measureRef} className={styles.measure}>
           {items.map((item) => (
             <TabsPrimitive.Content key={item.value} value={item.value} className={styles.panel}>

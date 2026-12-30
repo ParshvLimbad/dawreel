@@ -1,6 +1,8 @@
 import { readStorage, writeStorage } from './format';
 
 export interface AppPrefs {
+  theme: 'dark' | 'light' | 'system';
+  animations: boolean;
   hideFromCapture: boolean;
   alwaysOnTop: boolean;
   brand: string;
@@ -21,7 +23,10 @@ export interface AppPrefs {
 }
 
 export function loadPrefs(): AppPrefs {
+  const theme = readStorage('theme', 'dark');
   return {
+    theme: theme === 'light' || theme === 'system' ? theme : 'dark',
+    animations: readStorage('animations', '1') !== '0',
     hideFromCapture: readStorage('hideFromCapture', '1') !== '0',
     alwaysOnTop: readStorage('alwaysOnTop', '1') !== '0',
     brand: readStorage('brand', ''),

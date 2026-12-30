@@ -35,8 +35,8 @@ export function RecordingsList() {
   return (
     <ul className={styles.list}>
       {reels.map((r) => (
-        <li key={r.id} className={styles.card}>
-          <img className={styles.thumb} src={r.thumb || ''} alt="" />
+        <li key={r.id} className={styles.card} data-motion="open">
+          {r.thumb ? <img className={styles.thumb} src={r.thumb} alt="" /> : <span className={styles.thumb} />}
           <span className={`grow ${styles.meta}`}>
             {new Date(r.created).toLocaleString([], {
               day: 'numeric',

@@ -1,20 +1,27 @@
+/* Dark is the default, and what the recording frame always uses. */
 :root {
-  /* Tetradic square hues anchored on DawReel lead #d4f94e (H=73deg) */
-  --bg: #10130f;
-  --surface: #171b15;
-  --line: #30362c;
-  --fill-neutral: #3a4235;
-  --text: #edf0e6;
-  --dim: #9ba394;
-  --key: #d4f94e;
-  --on-key: #14180a;
-  --ok: #5be0a8;
-  --mic: #8c98ff;
-  --rec: #ff4b3e;
-  --on-rec: #180504;
-  --bad: #ff9a8f;
-  --warn: #ffc53d;
-  --on-warn: #14180a;
+  --bg: #000000;
+  --surface: #090909;
+  --popover: #121212;
+  --line: #242424;
+  --fill-neutral: #222222;
+  --text: #ffffff;
+  --dim: #a4a4a4;
+  --key: #8cff00;
+  --on-key: #000000;
+  --ok: #8cff00;
+  --mic: #3577f1;
+  --wave: #3577f1;
+  --rec: #ff5b5b;
+  --on-rec: #000000;
+  --bad: #ff7b7b;
+  --warn: #ffae04;
+  --on-warn: #000000;
+  --hover-key: brightness(90%);
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23000' d='M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E");
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.18), 0 4px 6px -1px rgba(0, 0, 0, 0.18);
+
+  --font: 'Geist UI', system-ui, sans-serif;
 
   /* 4px base spacing scale */
   --s1: 4px;
@@ -24,11 +31,11 @@
   --s6: 24px;
   --s8: 32px;
 
-  /* Nested radius scale: outer = inner + gap */
+  /* Radius scale around 8px */
   --r-sm: 4px;
   --r-md: 6px;
-  --r-card: 16px; /* inner 4px + pad 12px */
-  --r-dlg: 20px;  /* inner 4px + pad 16px */
+  --r-card: 8px;
+  --r-dlg: 12px;
 
   /* 1.25x type scale */
   --fs-xs: 12px;
@@ -37,4 +44,25 @@
 
   --ease: cubic-bezier(0.65, 0, 0.35, 1);
   color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #fcfcfc;
+  --surface: #ffffff;
+  --popover: #fcfcfc;
+  --line: #e4e4e4;
+  --fill-neutral: #ebebeb;
+  --text: #000000;
+  --dim: #525252;
+  --key: #000000;
+  --on-key: #ffffff;
+  --ok: #15803d;
+  --mic: #2d5eef;
+  --wave: #2d5eef;
+  --rec: #e54b4f;
+  --on-rec: #ffffff;
+  --bad: #c9252b;
+  --hover-key: invert(18%);
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23fff' d='M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z'/%3E%3C/svg%3E");
+  color-scheme: light;
 }

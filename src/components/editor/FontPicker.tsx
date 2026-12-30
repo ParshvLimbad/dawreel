@@ -155,7 +155,7 @@ export function FontPicker({ value, weight = 700, disabled, className, onChange,
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
+        <Popover.Content data-motion="pop"
           className={styles.content}
           side="bottom"
           align="start"

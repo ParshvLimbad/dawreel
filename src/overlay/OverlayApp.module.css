@@ -4,7 +4,7 @@
   height: 100%;
   --c: var(--key);
   --on: var(--on-key);
-  font: 700 12px/1.2 'DM Sans', sans-serif;
+  font: 700 12px/1.2 var(--font);
 }
 .rec {
   --c: var(--rec);
@@ -31,6 +31,27 @@
   justify-content: center;
   align-items: center;
   gap: 4px;
+}
+.bar {
+  position: relative;
+}
+.tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text);
+  background: var(--popover);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  pointer-events: none;
+}
+.above .tip {
+  bottom: auto;
+  top: calc(100% + 6px);
 }
 .inside .bar {
   position: absolute;
@@ -75,7 +96,7 @@
   font-variant-numeric: tabular-nums;
 }
 .recBtn:hover {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 .recBtn:active {
   filter: brightness(70%);

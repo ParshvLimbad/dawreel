@@ -24,8 +24,7 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{HMONITOR, MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
-use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
-use windows::core::PCWSTR;
+use windows::Win32::Storage::FileSystem::GetLogicalDrives;
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Com::*;
@@ -383,30 +382,8 @@ pub fn addresses() -> Vec<(String, Ipv4Addr)> {
     found.into_iter().map(|(_, name, ip)| (name, ip)).collect()
 }
 
-/// Asks for a folder with the system's own dialog.
-pub fn pick_folder(initial: Option<&str>) -> Option<String> {
-    unsafe {
-        let init_hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let did_init = init_hr.is_ok();
-        let result = (|| -> Option<String> {
-            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            let mut opts = dialog.GetOptions().ok()?;
-            opts |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM;
-            dialog.SetOptions(opts).ok()?;
-            if let Some(path) = initial.filter(|s| !s.is_empty()) {
-                let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-                if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), None) {
-                    let _ = dialog.SetFolder(&item);
-                }
-            }
-            dialog.Show(None).ok()?;
-            let item = dialog.GetResult().ok()?;
-            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-            let s = pwstr.to_string().ok();
-            CoTaskMemFree(Some(pwstr.0 as *const _));
-            s
-        })();
-        if did_init { CoUninitialize(); }
-        result
-    }
+/// The drives there are, as "C:\\".
+pub fn drives() -> Vec<String> {
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8).filter(|i| mask >> i & 1 == 1).map(|i| format!("{}:\\", (b'A' + i) as char)).collect()
 }

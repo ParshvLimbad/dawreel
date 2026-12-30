@@ -50,12 +50,6 @@
   z-index: 0;
 }
 
-.indicatorAnimate {
-  transition:
-    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
-    width 220ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
 .tab {
   position: relative;
   z-index: 1;
@@ -93,7 +87,7 @@
 }
 
 .indicatorDim {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 
 .scrollBtn {
@@ -111,10 +105,6 @@
   margin: -2px;
 }
 
-.panelsAnimate {
-  transition: height 220ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
 .measure {
   padding: 2px;
 }
@@ -124,24 +114,4 @@
   gap: var(--s2);
   align-content: start;
   outline: none;
-  animation: panelFade 180ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@keyframes panelFade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .indicatorAnimate,
-  .panelsAnimate {
-    transition: none;
-  }
-  .panel {
-    animation: none;
-  }
 }

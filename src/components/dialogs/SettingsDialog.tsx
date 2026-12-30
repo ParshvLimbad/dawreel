@@ -10,10 +10,14 @@ import { useEffect, useState } from 'react';
 import { playback } from '../../engine/playback';
 import { checkUpdate } from '../../engine/update';
 import { ensureFontLoaded } from '../../lib/googleFonts';
+import type { AppPrefs } from '../../lib/settings';
 import { ipc, isMac, words } from '../../lib/ipc';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
 import { FontPicker } from '../editor/FontPicker';
+import { applyAnimations } from '../../lib/motion';
+import { applyTheme } from '../../lib/theme';
+import { ChipGroup } from '../ui/ChipGroup';
 import { Dialog } from '../ui/Dialog';
 import { Tabs } from '../ui/Tabs';
 import { Tooltip } from '../ui/Tooltip';
@@ -72,6 +76,32 @@ export function SettingsDialog() {
             label: 'Window',
             content: (
               <>
+                <div className={styles.field}>
+                  <span>Theme</span>
+                  <ChipGroup<AppPrefs['theme']>
+                    items={[
+                      { value: 'dark', label: 'Dark' },
+                      { value: 'light', label: 'Light' },
+                      { value: 'system', label: 'System' },
+                    ]}
+                    value={prefs.theme}
+                    onChange={(theme) => {
+                      setPref('theme', theme);
+                      applyTheme(theme);
+                    }}
+                  />
+                </div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={prefs.animations}
+                    onChange={(e) => {
+                      setPref('animations', e.target.checked);
+                      applyAnimations(e.target.checked);
+                    }}
+                  />
+                  Smooth animations
+                </label>
                 <Tooltip label="Exclude the main window from screenshots and screen recordings">
                   <label className="check">
                     <input

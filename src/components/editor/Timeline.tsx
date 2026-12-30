@@ -18,11 +18,13 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { outLength } from '../../engine/editorHelpers';
 import { playback } from '../../engine/playback';
 import { nearestBeat, snapTime, toFrame, toMs } from '../../engine/timeSnap';
 import { clamp, fine, readStorage, writeStorage } from '../../lib/format';
 import { cloneEdit, useEditorStore } from '../../store/useEditorStore';
+import { gsap, still } from '../../lib/motion';
 import { useUiStore } from '../../store/useUiStore';
 import type { EditState } from '../../types/project';
 import { ButtonGroup } from '../ui/ButtonGroup';
@@ -76,6 +78,8 @@ export function Timeline() {
   const textDragRef = useRef<TextDragState | null>(null);
   const panRef = useRef<{ startX: number; startScrollLeft: number; pointerId: number } | null>(null);
   const zoomRef = useRef(1);
+  const zoomGoal = useRef(1);
+  const zoomTween = useRef<gsap.core.Tween | null>(null);
   const [panning, setPanning] = useState(false);
   const [snapAt, setSnapAt] = useState<number | null>(null);
 
@@ -169,6 +173,50 @@ export function Timeline() {
     [duration],
   );
 
+  const stopZoom = useCallback(() => {
+    zoomTween.current?.kill();
+    zoomTween.current = null;
+  }, []);
+
+  /** The same, but gliding there. Quick presses add up. The spot under the mouse, or the playhead, stays put. */
+  const zoomTo = useCallback(
+    (how: (from: number) => number, anchorClientX?: number) => {
+      const goal = clamp(Math.round(how(zoomTween.current ? zoomGoal.current : zoomRef.current) * 100) / 100, MIN_ZOOM, MAX_ZOOM);
+      stopZoom();
+      zoomGoal.current = goal;
+      const sc = lanesScrollRef.current;
+      const lanes = lanesRef.current;
+      if (still() || !sc || !lanes) {
+        applyZoom(goal, anchorClientX);
+        return;
+      }
+      const at =
+        anchorClientX !== undefined
+          ? anchorClientX - sc.getBoundingClientRect().left
+          : (useEditorStore.getState().currentTime / Math.max(0.001, duration)) * lanes.scrollWidth - sc.scrollLeft;
+      const offset = clamp(at, 0, sc.clientWidth);
+      const frac = (sc.scrollLeft + offset) / Math.max(1, lanes.scrollWidth);
+      const now = { log: Math.log(zoomRef.current) };
+      zoomTween.current = gsap.to(now, {
+        log: Math.log(goal),
+        duration: 0.28,
+        ease: 'power3.out',
+        onUpdate: () => {
+          const next = Math.exp(now.log);
+          zoomRef.current = next;
+          flushSync(() => setZoom(next));
+          sc.scrollLeft = frac * sc.clientWidth * next - offset;
+        },
+        onComplete: () => {
+          zoomTween.current = null;
+          setZoom(goal); // without the rounding of the logarithm
+        },
+      });
+    },
+    [applyZoom, duration, stopZoom],
+  );
+  useEffect(() => stopZoom, [stopZoom]);
+
   // Ctrl+MouseWheel zoom anchored to cursor position
   useEffect(() => {
     const scroller = lanesScrollRef.current;
@@ -177,11 +225,11 @@ export function Timeline() {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.22 : 1 / 1.22;
-      applyZoom(zoomRef.current * factor, e.clientX);
+      zoomTo((z) => z * factor, e.clientX);
     };
     scroller.addEventListener('wheel', onWheel, { passive: false });
     return () => scroller.removeEventListener('wheel', onWheel);
-  }, [applyZoom, media?.id]);
+  }, [zoomTo, media?.id]);
 
   // Ctrl+= / Ctrl+- / Ctrl+0 keyboard zoom anchored to playhead
   useEffect(() => {
@@ -191,18 +239,18 @@ export function Timeline() {
       if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
       if (e.key === '=' || e.key === '+') {
         e.preventDefault();
-        applyZoom(zoomRef.current * 1.25);
+        zoomTo((z) => z * 1.25);
       } else if (e.key === '-' || e.key === '_') {
         e.preventDefault();
-        applyZoom(zoomRef.current / 1.25);
+        zoomTo((z) => z / 1.25);
       } else if (e.key === '0') {
         e.preventDefault();
-        applyZoom(1);
+        zoomTo(() => 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [applyZoom]);
+  }, [zoomTo]);
 
   const startVerticalResize = (
     e: React.PointerEvent,
@@ -254,7 +302,11 @@ export function Timeline() {
     if (!scroller) return;
     const ro = new ResizeObserver(() => scheduleWaveRedraw());
     ro.observe(scroller);
-    return () => ro.disconnect();
+    window.addEventListener('themechange', scheduleWaveRedraw);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('themechange', scheduleWaveRedraw);
+    };
   }, [scheduleWaveRedraw, media?.id]);
 
   const visibleDuration = duration / zoom;
@@ -721,7 +773,7 @@ export function Timeline() {
               className={styles.iconBtn}
               aria-label="Zoom out timeline"
               disabled={busy || zoom <= MIN_ZOOM}
-              onClick={() => applyZoom(zoom / 1.25)}
+              onClick={() => zoomTo((z) => z / 1.25)}
             >
               <ZoomOut size={13} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -735,7 +787,10 @@ export function Timeline() {
             step={0.005}
             disabled={busy}
             value={Math.log(zoom) / Math.log(MAX_ZOOM)}
-            onChange={(e) => applyZoom(MAX_ZOOM ** Number(e.target.value))}
+            onChange={(e) => {
+              stopZoom();
+              applyZoom(MAX_ZOOM ** Number(e.target.value));
+            }}
             onPointerUp={(e) => e.currentTarget.blur()}
           />
           <Tooltip label="Reset zoom (Ctrl+0)" side="top">
@@ -744,7 +799,7 @@ export function Timeline() {
               className={styles.zoomPct}
               aria-label="Reset timeline zoom"
               disabled={busy || zoom === 1}
-              onClick={() => applyZoom(1)}
+              onClick={() => zoomTo(() => 1)}
             >
               {Math.round(zoom * 100)}%
             </button>
@@ -755,7 +810,7 @@ export function Timeline() {
               className={styles.iconBtn}
               aria-label="Zoom in timeline"
               disabled={busy || zoom >= MAX_ZOOM}
-              onClick={() => applyZoom(zoom * 1.25)}
+              onClick={() => zoomTo((z) => z * 1.25)}
             >
               <ZoomIn size={13} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -869,7 +924,7 @@ export function Timeline() {
           <div
             ref={lanesRef}
             className={styles.lanesWrap}
-            style={{ width: zoom === 1 ? '100%' : `${Math.round(zoom * 100)}%` }}
+            style={{ width: zoom === 1 ? '100%' : `${(zoom * 100).toFixed(2)}%` }}
           >
             <div className={styles.rulerOuter}>
               <div

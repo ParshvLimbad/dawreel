@@ -24,6 +24,7 @@ export function Tooltip({ label, children, side = 'bottom' }: TooltipProps) {
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
+          data-motion="pop"
           className={styles.content}
           side={side}
           sideOffset={6}

@@ -4,7 +4,7 @@ import { hexToHsv, hsvToHex, readHex, type Hsv } from '../../lib/color';
 import { clamp } from '../../lib/format';
 import styles from './ColorField.module.css';
 
-const SWATCHES = ['#ffffff', '#000000', '#d4f94e', '#5be0a8', '#8c98ff', '#ff4b3e', '#ffc53d', '#ff7ad9'];
+const SWATCHES = ['#ffffff', '#000000', '#d4f94e', '#8cff00', '#3577f1', '#ff5b5b', '#ffae04', '#ff7ad9'];
 
 interface ColorFieldProps {
   label: string;
@@ -51,7 +51,7 @@ export function ColorField({ label, value, disabled, className = '', onStart, on
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
+        <Popover.Content data-motion="pop"
           className={styles.content}
           sideOffset={4}
           collisionPadding={8}
