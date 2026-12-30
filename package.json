@@ -1,6 +1,6 @@
 {
   "name": "dawreel",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Record a vertical slice of your DAW with its audio and turn it into a 9:16 reel. Free, local, open source.",

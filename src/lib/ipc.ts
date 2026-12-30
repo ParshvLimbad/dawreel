@@ -138,7 +138,7 @@ export async function ipc<K extends keyof IpcCommands>(
   // Browser-only dev mock so UI layout can be previewed without Rust.
   switch (name) {
     case 'app-version':
-      return '2.1.0-dev' as IpcCommands[K]['result'];
+      return '3.0.0-dev' as IpcCommands[K]['result'];
     case 'default-export-dir':
       return 'C:\\Users\\You\\Videos\\DawReel' as IpcCommands[K]['result'];
     case 'pick-folder':

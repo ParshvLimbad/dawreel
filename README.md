@@ -2,7 +2,7 @@
 
 Record a vertical slice of your DAW with its sound, then turn it into a 9:16 reel. Windows, free, no account, nothing is uploaded.
 
-![The playhead stays in place while the notes move past it](docs/demo/follow.gif)
+![Adding text, checking the safe area, trying looks and zooming the timeline](docs/demo/tour.gif)
 
 ## Use it
 
@@ -32,13 +32,13 @@ Switch from **Reel** to **Whole screen** for tutorials and long sessions, up to 
 ### Instant replay
 Turn it on and `Ctrl+Shift+F10` saves the last 30 seconds, after the good moment already happened.
 
-![Saving the last 30 seconds](docs/demo/replay.gif)
-
 ### Follow playhead (optional)
-The playhead stays in one place while the notes move past it, as shown at the top. Turn it on before recording. You can switch it off per reel and choose where the line sits.
+The playhead stays in one place while the notes move past it, as shown here. Turn it on before recording. You can switch it off per reel and choose where the line sits.
+
+![The playhead stays in place while the notes move past it](docs/demo/follow.gif)
 
 ### Smart trim & timeline
-A full-width timeline at the bottom with progressive video thumbnails, a high-res waveform that stays sharp as you zoom in (`Ctrl+wheel`, `Ctrl+=`/`Ctrl+-`, middle-mouse pan), beat snapping, and loudest 15/30 second detection. Resize the preview pane, timeline dock, and individual tracks however you like.
+A full-width timeline at the bottom with progressive video thumbnails, a high-res waveform that stays sharp as you zoom in (slider, buttons, `Ctrl+wheel`, `Ctrl+=`/`Ctrl+-`, middle-mouse pan), snapping to exact frames, beats and the playhead (hold `Alt` to skip it), and loudest 15/30 second detection. Resize the preview pane, timeline dock, and individual tracks however you like.
 
 ![The redesigned editor with timeline, thumbnails, waveform, and controls](docs/demo/editor.png)
 
@@ -67,6 +67,11 @@ Edit right on the canvas with drag-and-drop snapping, a floating toolbar, drop s
 
 ![On-screen text editor, floating toolbar, presets, and timing bar](docs/demo/text.png)
 
+### Safe area
+Flip the **Safe area** switch to see your reel under the username, caption and buttons a phone app puts on top. It is only a preview and never ends up in the video.
+
+![The safe area with a dummy username, caption and buttons](docs/demo/safe.png)
+
 ### Shapes
 9:16, 4:5, 1:1 and 16:9, cropped to fill or shown whole with a blurred background.
 
@@ -78,9 +83,9 @@ Progress bar, live waveform, and accent color — plus a dedicated **Handle** se
 ![Extras and Handle watermark section](docs/demo/handle.png)
 
 ### Settings
-Windows 11 window controls, capture preferences, default handle/artist settings with live preview, keyboard shortcuts, and an About page with update checks.
+Dark, Light or System theme, a switch for the animations, capture preferences, default handle/artist settings with live preview, keyboard shortcuts, and an About page with update checks.
 
-![Settings dialog with defaults and live watermark preview](docs/demo/settings.png)
+![Settings with theme, animations and window options](docs/demo/settings.png)
 
 ### Export
 Preview your reel before rendering, pick frame rate (60 or 30 fps), resolution (full or 720p), quality/bitrate, audio bitrate, streaming optimization, optional cover PNG, and where to save. Progress shows a big percentage and remaining time estimate with cancel support.
@@ -99,7 +104,7 @@ Every take is kept, so you can reopen and re-export it later.
 - Follow playhead can only scroll through what is visible on your screen, so zoom your playlist until the part you want fits.
 - A reel recording can be up to 3 minutes long, a whole-screen one up to 3 hours. A whole-screen recording is only finished when you press Stop, so it is lost if the PC loses power.
 - **Phone can't open the page?** Both devices need the same Wi-Fi (guest networks often block this), and Windows Firewall has to allow DawReel the first time it asks. A hotspot from your phone works too.
-- DawReel's own windows are hidden from screen capture. Start it with `--visible` if you want to film DawReel itself.
+- DawReel's own windows are hidden from screen capture. To take a screenshot of DawReel itself, open Settings > Window and untick **Hide from screen capture**. The green frame always stays hidden.
 - It needs the WebView2 runtime. Windows 11 has it; on Windows 10 you may have to [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 - The exe is not code signed, so Windows SmartScreen may warn on first start.
 
@@ -120,4 +125,4 @@ The page in `src/` does the editing and export. `src-tauri/` is a [Tauri](https:
 
 MIT. Media encoding uses [Mediabunny](https://mediabunny.dev) (MPL-2.0). Animations use [GSAP](https://gsap.com) under its own [no-charge license](https://gsap.com/standard-license). The Geist and DM Sans fonts are under the [SIL Open Font License](public/fonts/OFL.txt).
 
-The timeline editor, on-screen text tools, export window and settings are by [ASDK](https://github.com/theonlyasdk).
+The React app with its timeline editor, on-screen text tools, export window and settings is by [ASDK](https://github.com/theonlyasdk).
