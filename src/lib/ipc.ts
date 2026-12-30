@@ -25,6 +25,7 @@ interface IpcCommands {
   'win-is-max': { args: []; result: boolean };
   'win-protect': { args: [boolean]; result: null };
   'win-top': { args: [boolean]; result: null };
+  'win-drag': { args: []; result: null };
   'win-close': { args: []; result: null };
   'app-version': { args: []; result: string };
   'default-export-dir': { args: []; result: string };
@@ -75,6 +76,9 @@ type EventMap = {
   recording: RecordingOverlayState;
 };
 
+export const isMac = (): boolean => typeof window !== 'undefined' && Boolean(window.daw?.mac);
+/** Every text that names Windows things or keys goes through this. */
+export const words = (text: string): string => window.daw?.words(text) ?? text;
 export const isTauri = (): boolean => typeof window !== 'undefined' && Boolean(window.daw);
 
 const mockListeners = new Map<string, Array<(v: unknown) => void>>();

@@ -8,10 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use windows::Win32::NetworkManagement::IpHelper::{GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, IP_ADAPTER_ADDRESSES_LH};
-use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
-use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+use crate::capture::os;
 
 const OPEN_FOR: Duration = Duration::from_secs(600);
 const PAGE: &str = include_str!("phone.html");
@@ -20,42 +17,9 @@ const PAGE: &str = include_str!("phone.html");
 pub struct Share { pub url: String, pub state: Arc<AtomicU8>, stop: Arc<AtomicBool> }
 impl Drop for Share { fn drop(&mut self) { self.stop.store(true, Relaxed); } }
 
-/// Wi-Fi and Ethernet addresses that lead to a router. VPN adapters are neither kind, or have no router.
-pub fn addresses() -> Vec<(String, Ipv4Addr)> {
-    let mut found: Vec<(bool, String, Ipv4Addr)> = vec![];
-    unsafe {
-        let mut size = 32 * 1024u32;
-        let mut buffer = vec![0u64; size as usize / 8];
-        for _ in 0..3 {
-            let first = buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
-            match GetAdaptersAddresses(AF_INET.0 as u32, GAA_FLAG_INCLUDE_GATEWAYS, None, Some(first), &mut size) {
-                0 => {
-                    let mut p = first as *const IP_ADAPTER_ADDRESSES_LH;
-                    while let Some(a) = p.as_ref() {
-                        let mut u = a.FirstUnicastAddress;
-                        while let Some(x) = u.as_ref() {
-                            if a.OperStatus == IfOperStatusUp && matches!(a.IfType, 6 | 71) && !a.FirstGatewayAddress.is_null() {
-                                let ip = Ipv4Addr::from((*(x.Address.lpSockaddr as *const SOCKADDR_IN)).sin_addr.S_un.S_addr.to_ne_bytes());
-                                if !ip.is_link_local() { found.push((a.IfType != 71, a.FriendlyName.to_string().unwrap_or_default(), ip)); }
-                            }
-                            u = x.Next;
-                        }
-                        p = a.Next;
-                    }
-                    break;
-                }
-                111 => buffer = vec![0; size as usize / 8 + 1], // the list did not fit
-                _ => break,
-            }
-        }
-    }
-    found.sort();
-    found.into_iter().map(|(_, name, ip)| (name, ip)).collect()
-}
-
 pub fn start(file: PathBuf, ip: Ipv4Addr) -> Result<Share, String> {
     let mut secret = [0u8; 16];
-    unsafe { BCryptGenRandom(None, &mut secret, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(|e| e.message())?;
+    os::random(&mut secret)?;
     let key: String = secret.iter().map(|b| format!("{b:02x}")).collect();
     let server = TcpListener::bind((ip, 0)).map_err(|e| format!("Could not start sharing: {e}"))?;
     server.set_nonblocking(true).map_err(|e| e.to_string())?;

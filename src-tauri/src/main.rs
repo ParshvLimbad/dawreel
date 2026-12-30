@@ -3,19 +3,13 @@
 mod capture;
 mod share;
 
-use capture::{Cmd, Engine, Kind, Region};
+use capture::{os, Cmd, Engine, Kind, Region};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{mpsc::channel, Arc, Mutex};
 use std::time::Duration;
 use tauri::{ipc::Response, AppHandle, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use windows::Win32::Foundation::POINT;
-use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
-use windows::core::PCWSTR;
 
 type Res<T> = Result<T, String>;
 fn text(e: impl std::fmt::Display) -> String { e.to_string() }
@@ -158,8 +152,8 @@ fn reel(st: &App, id: &str) -> Res<PathBuf> {
     Ok(st.data.join("reels").join(id))
 }
 fn stamp() -> String {
-    let t = unsafe { GetLocalTime() };
-    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    let [y, mo, d, h, mi, s] = os::clock();
+    format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 /// A finished video: a reel's export by its id, or a whole-screen recording by its file name.
 fn finished(st: &App, id: &str) -> Res<PathBuf> {
@@ -189,33 +183,6 @@ fn write_project(st: &App, id: &str, p: &Value) -> Res<()> {
 fn read_reel(st: State<App>, id: String, file: String) -> Res<Response> {
     if !["clip.mp4", "sound.wav", "voice.wav"].contains(&file.as_str()) { return Err("Bad file".into()); }
     Ok(Response::new(std::fs::read(reel(&st, &id)?.join(file)).map_err(text)?))
-}
-
-fn pick_folder(initial: Option<&str>) -> Option<String> {
-    unsafe {
-        let init_hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let did_init = init_hr.is_ok();
-        let result = (|| -> Option<String> {
-            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            let mut opts = dialog.GetOptions().ok()?;
-            opts |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM;
-            dialog.SetOptions(opts).ok()?;
-            if let Some(path) = initial.filter(|s| !s.is_empty()) {
-                let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-                if let Ok(item) = SHCreateItemFromParsingName::<_, _, windows::Win32::UI::Shell::IShellItem>(PCWSTR(wide.as_ptr()), None) {
-                    let _ = dialog.SetFolder(&item);
-                }
-            }
-            dialog.Show(None).ok()?;
-            let item = dialog.GetResult().ok()?;
-            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-            let s = pwstr.to_string().ok();
-            CoTaskMemFree(Some(pwstr.0 as *const _));
-            s
-        })();
-        if did_init { CoUninitialize(); }
-        result
-    }
 }
 
 #[tauri::command(async)]
@@ -273,15 +240,14 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
             *engine = None;
             fractions(&app, &st)?;
             let i = st.ui.lock().unwrap().display;
-            let p = *screen(&app, i)?.position();
-            let monitor = unsafe { MonitorFromPoint(POINT { x: p.x + 1, y: p.y + 1 }, MONITOR_DEFAULTTONEAREST) };
-            let e = Engine::open(monitor.0 as isize, st.region.clone(), arg["mic"].as_str().map(str::to_string), arg["full"] == json!(true))?;
+            let m = screen(&app, i)?;
+            let e = Engine::open((m.position().x, m.position().y), m.scale_factor(), st.region.clone(), arg["mic"].as_str().map(str::to_string), arg["full"] == json!(true))?;
             let info = e.live.lock().unwrap().info.clone();
             *engine = Some(e);
             Ok(json!(info))
         }
         "cap-close" => { *st.engine.lock().unwrap() = None; ok }
-        "microphones" => Ok(capture::microphones().into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect()),
+        "microphones" => Ok(os::microphones().into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect()),
         "rec-start" => {
             let kind = match id.as_str() { "wide" => Kind::Wide, "full" => Kind::Full, _ => Kind::Slice };
             let (id, place) = if kind == Kind::Full { let f = format!("screen-{}.mp4", stamp()); (f.clone(), st.videos.join(f)) } else { let id = new_reel(&st)?; let r = reel(&st, &id)?; (id, r) };
@@ -319,16 +285,15 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         }
         "reel-save-edit" => { let mut p = project(&st, &id)?; p["edit"] = args.get(1).cloned().unwrap_or(Value::Null); write_project(&st, &id, &p)?; ok }
         "reel-show" => {
-            use std::os::windows::process::CommandExt;
-            std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", finished(&st, &id)?.display())).spawn().map_err(text)?;
+            os::show(&finished(&st, &id)?).map_err(text)?;
             ok
         }
         "share-start" => {
             let file = finished(&st, &id)?;
-            let mut places = share::addresses();
+            let mut places = os::addresses();
             if st.test.is_some() || flag("--loopback").is_some() { places = vec![("This computer".into(), std::net::Ipv4Addr::LOCALHOST)]; }
             let want = args.get(1).and_then(Value::as_str).unwrap_or("");
-            let (_, ip) = places.iter().find(|p| p.1.to_string() == want).or(places.first()).ok_or("This PC is not connected to Wi-Fi or a network cable.")?;
+            let (_, ip) = places.iter().find(|p| p.1.to_string() == want).or(places.first()).ok_or("This computer is not connected to Wi-Fi or a network cable.")?;
             *st.share.lock().unwrap() = None;
             let s = share::start(file, *ip)?;
             let qr = qrcodegen::QrCode::encode_text(&s.url, qrcodegen::QrCodeEcc::Medium).map_err(text)?;
@@ -343,7 +308,7 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         "default-export-dir" => Ok(json!(st.videos.display().to_string())),
         "pick-folder" => {
             let init = arg.as_str().map(str::to_string);
-            Ok(json!(pick_folder(init.as_deref())))
+            Ok(json!(os::pick_folder(init.as_deref())))
         }
         "set-export-dir" => {
             let dir = arg.as_str().filter(|s| !s.trim().is_empty()).map(PathBuf::from);
@@ -421,6 +386,7 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
         "win-is-max" => Ok(json!(panel(&app)?.is_maximized().unwrap_or(false))),
         "win-protect" => { panel(&app)?.set_content_protected(arg.as_bool().unwrap_or(true)).map_err(text)?; ok }
         "win-top" => { panel(&app)?.set_always_on_top(arg.as_bool().unwrap_or(true)).map_err(text)?; ok }
+        "win-drag" => { panel(&app)?.start_dragging().map_err(text)?; ok }
         "win-close" => { app.exit(0); ok }
         "overlay-hot" => { st.ui.lock().unwrap().hot = serde_json::from_value(arg).map_err(text)?; ok }
         "overlay-press" => { emit(&app, "main", "press", arg); ok }
@@ -443,6 +409,20 @@ fn daw(app: AppHandle, st: State<App>, name: String, args: Vec<Value>) -> Res<Va
     }
 }
 
+/// The page's sound as AAC, on systems whose web engine cannot encode it.
+#[tauri::command(async)]
+fn aac(request: tauri::ipc::Request) -> Res<Response> {
+    #[cfg(target_os = "macos")]
+    if let tauri::ipc::InvokeBody::Raw(bytes) = request.body() {
+        let rate = request.headers().get("rate").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(48000);
+        let x: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let bits = request.headers().get("bits").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(192000);
+        return Ok(Response::new(os::aac(&x, rate, bits)?));
+    }
+    let _ = request;
+    Err("Not needed here".into())
+}
+
 fn flag(name: &str) -> Option<String> { std::env::args().find(|a| a.starts_with(name)) }
 
 fn main() {
@@ -459,7 +439,7 @@ fn main() {
                 emit(app, "main", "press", json!(match key.key { Code::F8 => "pause", Code::F9 => "record", _ => "replay" }));
             }
         }).build())
-        .invoke_handler(tauri::generate_handler![daw, live, read_reel, save_file])
+        .invoke_handler(tauri::generate_handler![aac, daw, live, read_reel, save_file])
         .setup(move |app| {
             let h = app.handle().clone();
             let (data, videos) = match flag("--data=") { // tests keep their files away from the user's
@@ -475,7 +455,8 @@ fn main() {
             let page = |name: &str, url: &str| {
                 let w = WebviewWindowBuilder::new(app, name, WebviewUrl::App(url.into()));
                 if let Some(d) = &own { w.data_directory(d.clone()) } else { w }
-                .initialization_script(include_str!("../bridge.js"))
+                .initialization_script(format!("window.__MAC = {};\n{}", cfg!(target_os = "macos"), include_str!("../bridge.js")))
+                    .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled).accept_first_mouse(true).visible_on_all_workspaces(cfg!(target_os = "macos"))
                 .decorations(false).resizable(false).always_on_top(true).content_protected(!visible)
                 .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
             };

@@ -616,6 +616,7 @@ dependencies = [
 name = "dawreel"
 version = "2.1.0"
 dependencies = [
+ "cc",
  "qrcodegen",
  "serde_json",
  "tauri",

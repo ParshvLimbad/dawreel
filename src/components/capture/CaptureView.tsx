@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef } from 'react';
 import { captureController } from '../../engine/captureController';
 import { clock } from '../../lib/format';
-import { ipc } from '../../lib/ipc';
+import { ipc, words } from '../../lib/ipc';
 import { useCaptureStore } from '../../store/useCaptureStore';
 import { useUiStore } from '../../store/useUiStore';
 import { ButtonGroup } from '../ui/ButtonGroup';
@@ -226,7 +226,7 @@ export function CaptureView() {
 
       <p className={`hint ${styles.modeHint}`}>
         {full
-          ? 'Saves full screen to Videos\\DawReel (3 hr max).'
+          ? words('Saves full screen to Videos\\DawReel (3 hr max).')
           : 'Pause to move the frame between parts (3 min max).'}
       </p>
 

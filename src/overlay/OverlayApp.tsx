@@ -8,7 +8,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ipcOn, ipcSend } from '../lib/ipc';
+import { ipcOn, ipcSend, words } from '../lib/ipc';
 import type { OverlayLayoutState, RecordingOverlayState } from '../types/project';
 import styles from './OverlayApp.module.css';
 
@@ -106,7 +106,7 @@ export function OverlayApp() {
           type="button"
           data-hot
           className={`${styles.btn} ${styles.recBtn}`}
-          title="Start or stop recording (Ctrl+Shift+F9)"
+          title={words('Start or stop recording (Ctrl+Shift+F9)')}
           onClick={() => ipcSend('overlay-press', 'record')}
         >
           {rec.on && !rec.paused ? (
@@ -121,7 +121,7 @@ export function OverlayApp() {
             type="button"
             data-hot
             className={styles.btn}
-            title="Pause or resume (Ctrl+Shift+F8)"
+            title={words('Pause or resume (Ctrl+Shift+F8)')}
             onClick={() => ipcSend('overlay-press', 'pause')}
           >
             {rec.paused ? (

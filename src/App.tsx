@@ -8,7 +8,7 @@ import { TitleBar } from './components/layout/TitleBar';
 import { TooltipProvider } from './components/ui/Tooltip';
 import { captureController } from './engine/captureController';
 import { findUpdate } from './engine/update';
-import { ipc, ipcOn } from './lib/ipc';
+import { ipc, ipcOn, isMac } from './lib/ipc';
 import { useEditorStore } from './store/useEditorStore';
 import { useUiStore } from './store/useUiStore';
 
@@ -44,7 +44,7 @@ export function App() {
       useUiStore.getState().setVersion(ver);
       if (!prefs.hideFromCapture) await ipc('win-protect', false);
       if (!prefs.alwaysOnTop) await ipc('win-top', false);
-      void findUpdate(ver, false).then((v) => {
+      void findUpdate(ver, isMac()).then((v) => {
         if (v) useUiStore.getState().setUpdateVersion(v);
       });
       await ipc('start-capture');

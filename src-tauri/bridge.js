@@ -1,5 +1,6 @@
 // Gives the shared page its `daw` object: every call goes to Rust.
 (() => {
+  const mac = window.__MAC;
   const { invoke } = window.__TAURI_INTERNALS__;
   const listeners = {}, takes = new WeakMap();
   const json = (name, ...args) => invoke('daw', { name, args });
@@ -19,8 +20,21 @@
     'reel-write': (id, name, bytes) => save(name, id, bytes),
     'reel-export': (id, bytes) => save('reel', id, bytes),
     'reel-cover': (id, bytes) => save('cover', id, bytes),
-    'reel-trash': async (id) => confirm('Move this recording to the Recycle Bin?\n\nReels you already exported to your Videos folder are kept.') && json('reel-trash', id),
+    'reel-trash': async (id) => await sure('Move this recording to the Recycle Bin?\n\nReels you already exported to your Videos folder are kept.') && json('reel-trash', id),
   };
+
+  // Mac names for things. Every text the page shows goes through this.
+  const words = (t) => (!mac ? t : t.replace(/Videos\\DawReel/g, 'Movies/DawReel').replace(/Videos folder/g, 'Movies folder').replace(/Recycle Bin/g, 'Trash').replace(/this PC/g, 'this Mac').replace(/If Windows asks/g, 'If macOS asks').replace(/Ctrl\+Shift\+F(\d+)/g, 'Control+Shift+fn+F$1').replace(/Ctrl\+/g, 'Cmd+').replace(/File Explorer/g, 'Finder'));
+  // The Mac web view has no built-in message boxes.
+  const say = (text, buttons) => new Promise((done) => {
+    const box = document.createElement('dialog'), p = document.createElement('p'), row = document.createElement('div');
+    p.textContent = words(text); p.style.whiteSpace = 'pre-wrap'; row.className = 'row';
+    for (const [label, value] of buttons) { const b = document.createElement('button'); b.textContent = label; b.className = 'grow'; b.onclick = () => { box.close(); done(value); }; row.append(b); }
+    box.oncancel = () => done(false); box.onclose = () => box.remove();
+    box.append(p, row); document.body.append(box); box.showModal();
+  });
+  const sure = async (text) => (mac ? say(text, [['Cancel', false], ['Move to Trash', true]]) : confirm(text));
+  if (mac) window.alert = (text) => { say(String(text), [['OK', true]]); };
 
   let painting = 0, levels = { sound: -120, mic: -120 }, failed = '';
   const native = {
@@ -65,6 +79,8 @@
   };
 
   window.daw = {
+    mac, words,
+    aac: (x, rate, bits) => invoke('aac', new Uint8Array(x.buffer), { headers: { rate: String(rate), bits: String(bits) } }),
     native,
     call: (name, ...args) => (calls[name] ? calls[name](...args) : json(name, ...args)),
     send: (name, arg) => { json(name, arg ?? null); },
