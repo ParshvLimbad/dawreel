@@ -29,6 +29,27 @@ describe('sanitizeLine', () => {
     expect(cleaned[cleaned.length - 1]).toBeCloseTo(0.7, 2);
   });
 
+  // Most DAWs jump a page when the playhead leaves the screen. Where a take starts or ends must not matter.
+  const paging = (startAt: number, page: number, seconds: number) =>
+    Array.from({ length: Math.round(seconds * LINE_FPS) }, (_, i) => 0.1 + (0.8 * ((startAt + i / LINE_FPS) % page)) / page);
+  it.each([
+    ['starts just before a page jump', 6.8, 8, 12],
+    ['ends just after a page jump', 0, 8, 9.2],
+    ['whole pages', 0, 8, 16],
+    ['short pages', 3, 4, 12],
+    ['pages shorter than 1.5 s', 0.4, 1.2, 10],
+    ['starts and ends in short pieces', 7, 8, 10],
+  ])('keeps a page-jumping playhead: %s', (_name, startAt, page, seconds) => {
+    const line = paging(startAt, page, seconds);
+    expect(sanitizeLine(line.slice())).toEqual(line);
+  });
+
+  it('leaves a cleaned line alone when a reel is opened again', () => {
+    const line = [...Array<number>(180).fill(0.48), ...Array<number>(15).fill(0.85), ...Array<number>(180).fill(0.48)];
+    const once = sanitizeLine(line);
+    expect(sanitizeLine(once.slice())).toEqual(once);
+  });
+
   it('drops brief false jumps far from the main playhead', () => {
     const line: number[] = [];
     for (let i = 0; i < LINE_FPS * 6; i++) line.push(0.48);

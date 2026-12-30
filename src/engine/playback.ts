@@ -207,6 +207,11 @@ class PlaybackController {
       }
 
       const edit: EditState = { ...freshEdit(project.duration), ...(project.edit as Partial<EditState> | undefined) };
+      // Reels edited before 3.0 have no handle font saved: they were drawn like this.
+      if (project.edit && 'brand' in project.edit && !('brandFont' in project.edit)) {
+        edit.brandFont = 'Segoe UI';
+        edit.brandOpacity = 0.88;
+      }
       if (edit.bg === 'own') edit.bg = 'screen';
       if (!edit.bpm) edit.bpm = audio.bpm;
       if (Array.isArray(edit.line) && edit.line.length > 0) {
@@ -276,11 +281,7 @@ class PlaybackController {
       });
 
       if (strip && edit.follow && !edit.line) void this.findLine();
-      const uniqueFonts = new Set(edit.texts.map((t) => t.font).filter((f): f is string => Boolean(f)));
-      if (edit.brandFont) uniqueFonts.add(edit.brandFont);
-      if (uniqueFonts.size > 0) {
-        void Promise.all([...uniqueFonts].map((f) => ensureFontLoaded(f))).then(() => this.paint());
-      }
+      void this.loadFonts(edit).then(() => this.paint());
     } catch (e) {
       if (seq !== this.openSeq) return;
       useEditorStore.getState().setLoading(false);
@@ -290,6 +291,11 @@ class PlaybackController {
       await ipc('overlay-show', !prefs.full && prefs.showFrame);
       throw e;
     }
+  }
+
+  private async loadFonts(edit: EditState) {
+    const fonts = new Set([edit.brandFont, ...edit.texts.map((t) => t.font)].filter((f): f is string => Boolean(f)));
+    await Promise.all([...fonts].map((f) => ensureFontLoaded(f)));
   }
 
   async closeEditor(restartCapture: () => Promise<void>, refreshReels: () => Promise<void>) {
@@ -729,6 +735,7 @@ class PlaybackController {
 
     try {
       await this.saveEditNow();
+      await this.loadFonts(edit); // or the reel would show a stand-in font
       await ipc('set-export-dir', options?.saveDir || null);
       if (options?.saveCoverToo && this.canvas) {
         const coverBlob = await new Promise<Blob | null>((ok) => this.canvas?.toBlob(ok, 'image/png'));

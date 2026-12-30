@@ -19,9 +19,11 @@ export function App() {
     window.__startCapture = captureController.openStream;
 
     const unPress = ipcOn('press', (key) => {
-      if (useEditorStore.getState().media) return;
+      const editor = useEditorStore.getState();
+      if (editor.media || editor.loading) return;
       if (key === 'record') void captureController.toggleRecord();
       else if (key === 'pause') void captureController.togglePause();
+      else if (key === 'undo') captureController.undoPart();
       else if (key === 'replay') void captureController.saveReplay();
     });
 

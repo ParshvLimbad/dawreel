@@ -30,7 +30,7 @@ export function loadPrefs(): AppPrefs {
     artist: readStorage('artist', ''),
     mic: readStorage('mic', ''),
     full: readStorage('full', '0') === '1',
-    replayOn: readStorage('replayOn', '0') === '1',
+    replayOn: readStorage('replayOn', readStorage('replay', '0')) === '1' /* 'replay' until 2.1 */,
     showFrame: readStorage('showFrame', '1') !== '0',
     follow: readStorage('follow', '0') === '1',
     countdown: Number(readStorage('countdown', '0')) || 0,
