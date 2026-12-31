@@ -9,6 +9,7 @@ import {
 import { drawFrame, FORMATS } from './draw';
 import { inputFor, outLength } from './editorHelpers';
 import { renderSound } from './sound';
+import { activeSegments, outToSourceTime } from './timeline';
 import type { ClipAudio, EditState, FormatKey, StripMeta } from '../types/project';
 
 export type ExportQuality = 'high' | 'standard' | 'compact';
@@ -103,6 +104,7 @@ export async function renderReel(
   await output.start();
 
   try {
+    const segs = activeSegments(edit);
     const length = outLength(edit);
     const frames = Math.max(1, Math.round(length * FPS));
     let pictures: AsyncGenerator<{ canvas: CanvasImageSource } | null> | null = null;
@@ -116,7 +118,7 @@ export async function renderReel(
       const at = (i: number) =>
         useOwn
           ? first + ((i / FPS) % Math.max(0.1, total - first))
-          : Math.max(first, edit.start + (i / FPS) * edit.speed);
+          : Math.max(first, outToSourceTime(segs, i / FPS, edit.speed));
 
       pictures = (async function* () {
         const sink = new CanvasSink(track, { poolSize: 3 });
@@ -152,7 +154,7 @@ export async function renderReel(
         edit,
         art,
         strip,
-        t: edit.start + (i / FPS) * edit.speed,
+        t: outToSourceTime(segs, i / FPS, edit.speed),
       });
       if (outCtx) {
         outCtx.drawImage(renderCanvas, 0, 0, ow, oh);

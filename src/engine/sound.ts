@@ -8,8 +8,10 @@ export function analyse(samples: Float32Array, rate: number): Omit<ClipAudio, 's
   const n = Math.max(1, Math.floor(samples.length / step));
   const low = new Float32Array(n);
   const full = new Float32Array(n);
-  const k = 1 - Math.exp((-2 * Math.PI * 150) / rate);
-  let lp = 0;
+  // Cascaded 2-pole lowpass (~110 Hz, -12 dB/oct) isolates core kick/sub hits from snares & hi-hats.
+  const k = 1 - Math.exp((-2 * Math.PI * 110) / rate);
+  let lp1 = 0;
+  let lp2 = 0;
   let peak = 0;
   for (let i = 0; i < n; i++) {
     let a = 0;
@@ -18,8 +20,9 @@ export function analyse(samples: Float32Array, rate: number): Omit<ClipAudio, 's
     const to = Math.floor((i + 1) * step);
     for (let j = from; j < to; j++) {
       const s = samples[j];
-      lp += k * (s - lp);
-      a += lp * lp;
+      lp1 += k * (s - lp1);
+      lp2 += k * (lp1 - lp2);
+      a += lp2 * lp2;
       b += s * s;
       const m = Math.abs(s);
       if (m > peak) peak = m;
@@ -27,16 +30,22 @@ export function analyse(samples: Float32Array, rate: number): Omit<ClipAudio, 's
     low[i] = Math.sqrt(a / (to - from));
     full[i] = Math.sqrt(b / (to - from));
   }
-  const onset = new Float32Array(n);
+  const lowOnset = new Float32Array(n);
+  const tempoOnset = new Float32Array(n);
   for (let i = 4; i < n; i++) {
-    onset[i] = Math.max(0, low[i] - low[i - 4]) + 0.5 * Math.max(0, full[i] - full[i - 4]);
+    const lo = Math.max(0, low[i] - low[i - 4]);
+    lowOnset[i] = lo;
+    tempoOnset[i] = lo + 0.35 * Math.max(0, full[i] - full[i - 4]);
   }
-  const top = [...onset].sort((x, y) => x - y)[Math.floor(n * 0.985)] || 1e-6;
+  const top = [...lowOnset].sort((x, y) => x - y)[Math.floor(n * 0.985)] || 1e-6;
   const kick = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    kick[i] = Math.max(Math.min(1, onset[i] / (top + 1e-4)), i ? kick[i - 1] * 0.975 : 0);
+    const norm = Math.min(1, lowOnset[i] / (top + 1e-4));
+    // Smooth attack & musical exponential release so motion feels punchy without jitter.
+    const prev = i ? kick[i - 1] * 0.968 : 0;
+    kick[i] = Math.max(norm, prev);
   }
-  return { kick, peak, full, ...tempo(onset) };
+  return { kick, peak, full, ...tempo(tempoOnset) };
 }
 
 function tempo(onset: Float32Array): { bpm: number; phase: number } {
@@ -231,6 +240,60 @@ export function shiftKey(key: string, speed: number): string {
 export const kickAt = (audio: Pick<ClipAudio, 'kick'>, t: number): number =>
   audio.kick?.[Math.max(0, Math.round(t * HOP))] || 0;
 
+function smoothKickAt(audio: Pick<ClipAudio, 'kick'>, t: number, smooth: number): number {
+  if (!audio.kick?.length || smooth <= 0.01) return kickAt(audio, t);
+  // Gaussian kernel widens from ~0 ms (snappy) up to ~95 ms (silky glide).
+  const radiusSec = smooth * 0.095;
+  const taps = 9;
+  let sum = 0;
+  let weightSum = 0;
+  for (let i = 0; i < taps; i++) {
+    const u = (i / (taps - 1)) * 2 - 1; // -1..1
+    const w = Math.exp(-u * u * 2.5);
+    sum += kickAt(audio, t + u * radiusSec) * w;
+    weightSum += w;
+  }
+  return sum / weightSum;
+}
+
+/**
+ * Core-beat pulse for "Move with the beat":
+ * - Gates the 2-pole lowpass kick envelope by `beatThreshold` so weak hits are ignored.
+ * - Blends with the BPM beat grid using `beatLock` (0 = pure audio, 1 = strict BPM pulse).
+ * - Smooths attack & release using `beatSmooth` (0 = punchy transient, 1 = silky glide).
+ */
+export function beatPulseAt(
+  audio: Pick<ClipAudio, 'kick'>,
+  edit: Pick<EditState, 'bpm' | 'phase' | 'beatThreshold' | 'beatLock' | 'beatSmooth'>,
+  t: number,
+): number {
+  const smooth = Math.min(1, Math.max(0, edit.beatSmooth ?? 0.35));
+  const rawKick = smoothKickAt(audio, t, smooth);
+  const threshold = Math.min(0.9, Math.max(0, edit.beatThreshold ?? 0.3));
+  const gatedKick =
+    rawKick <= threshold ? 0 : Math.min(1, (rawKick - threshold) / Math.max(0.05, 1 - threshold));
+
+  const lock = Math.min(1, Math.max(0, edit.beatLock ?? 0.65));
+  if (!edit.bpm || edit.bpm < 20 || lock <= 0) {
+    return gatedKick;
+  }
+
+  const period = 60 / edit.bpm;
+  const pos = (((t - (edit.phase || 0)) % period) + period) % period;
+  const beatPos = pos / period; // 0 right on the beat, decaying toward 1
+  // Smooth attack ramp softens the hard step at beatPos = 0 as smoothing rises.
+  const attackWidth = 0.005 + smooth * 0.095;
+  const attack = beatPos < attackWidth ? Math.sin((beatPos / attackWidth) * (Math.PI / 2)) : 1;
+  const decayRate = 8.5 - smooth * 5.2;
+  const gridPulse = attack * Math.exp(-Math.max(0, beatPos - attackWidth * 0.35) * decayRate);
+  const distToBeat = Math.min(pos, period - pos);
+  const windowSigma = period * (0.14 + smooth * 0.14);
+  const windowWeight = 0.25 + 0.75 * Math.exp(-((distToBeat / windowSigma) ** 2));
+  const filteredAudio = gatedKick * windowWeight;
+
+  return Math.min(1, filteredAudio * (1 - lock * 0.65) + gridPulse * lock * 0.85);
+}
+
 export function loudest(full: Float32Array, seconds: number): number {
   const len = Math.round(seconds * HOP);
   if (len >= full.length) return 0;
@@ -307,23 +370,57 @@ export async function renderSound(
   voice: AudioBuffer | null = null,
 ): Promise<AudioBuffer> {
   const rate = 48000;
-  const seconds = (edit.end - edit.start) / edit.speed;
+  const segs =
+    edit.segments && edit.segments.length > 0
+      ? edit.segments.filter((s) => s.end > s.start + 0.01)
+      : [{ start: edit.start, end: edit.end }];
+  const seconds = Math.max(
+    0.05,
+    segs.reduce((sum, s) => sum + (s.end - s.start) / edit.speed, 0),
+  );
   const len = Math.max(1, Math.round(seconds * rate));
   const ac = new OfflineAudioContext(2, len, rate);
-  const src = ac.createBufferSource();
-  src.buffer = buffer;
-  src.playbackRate.value = edit.speed;
-  const chain = soundChain(ac, src, ac.destination);
+  const mixBus = ac.createGain();
+  const chain = soundChain(ac, mixBus, ac.destination);
   chain.set(edit, peak, Boolean(voice));
-  if (voice) {
-    const v = ac.createBufferSource();
-    const level = ac.createGain();
-    v.buffer = voice;
-    v.playbackRate.value = edit.speed;
-    level.gain.value = edit.voice;
-    v.connect(level).connect(chain.out);
-    v.start(0, edit.start, edit.end - edit.start);
-  }
+
+  let cursor = 0;
+  segs.forEach((seg, idx) => {
+    const srcDur = Math.max(0.01, seg.end - seg.start);
+    const outDur = srcDur / edit.speed;
+    const isJoinedLeft = idx > 0 && Math.abs(seg.start - segs[idx - 1].end) > 0.002;
+    const isJoinedRight = idx < segs.length - 1 && Math.abs(segs[idx + 1].start - seg.end) > 0.002;
+    const segGain = ac.createGain();
+    segGain.gain.setValueAtTime(1, cursor);
+    const clickFade = Math.min(0.008, outDur * 0.25);
+    if (isJoinedLeft) {
+      segGain.gain.setValueAtTime(0, cursor);
+      segGain.gain.linearRampToValueAtTime(1, cursor + clickFade);
+    }
+    if (isJoinedRight) {
+      segGain.gain.setValueAtTime(1, cursor + outDur - clickFade);
+      segGain.gain.linearRampToValueAtTime(0, cursor + outDur);
+    }
+    segGain.connect(mixBus);
+
+    const src = ac.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = edit.speed;
+    src.connect(segGain);
+    src.start(cursor, seg.start, srcDur);
+
+    if (voice) {
+      const v = ac.createBufferSource();
+      const level = ac.createGain();
+      v.buffer = voice;
+      v.playbackRate.value = edit.speed;
+      level.gain.value = edit.voice;
+      v.connect(level).connect(segGain);
+      v.start(cursor, seg.start, srcDur);
+    }
+    cursor += outDur;
+  });
+
   const g = chain.out.gain;
   const fi = Math.max(0.008, Math.min(edit.fadeIn, seconds / 2));
   const fo = Math.max(0.008, Math.min(edit.fadeOut, seconds / 2));
@@ -331,6 +428,5 @@ export async function renderSound(
   g.linearRampToValueAtTime(1, fi);
   g.setValueAtTime(1, Math.max(fi, seconds - fo));
   g.linearRampToValueAtTime(0, seconds);
-  src.start(0, edit.start, edit.end - edit.start);
   return ac.startRendering();
 }

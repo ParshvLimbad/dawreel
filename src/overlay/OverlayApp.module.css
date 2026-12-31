@@ -19,10 +19,79 @@
 }
 
 .frame {
+  position: relative;
   flex: 1;
   box-sizing: border-box;
   border: 2px solid var(--c);
   margin: 2px;
+  transition: border-color 180ms ease;
+}
+
+.rec:not(.paused) .frame {
+  animation: recPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes recPulse {
+  0%,
+  100% {
+    border-color: var(--rec);
+    opacity: 1;
+  }
+  50% {
+    border-color: rgba(255, 75, 62, 0.55);
+    opacity: 0.82;
+  }
+}
+
+.burstRing {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--c);
+  pointer-events: none;
+}
+
+.burstStart {
+  border-color: var(--rec);
+  animation: outlineStart 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.burstStop {
+  border-color: var(--ok);
+  animation: outlineStop 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes outlineStart {
+  from {
+    opacity: 1;
+    transform: scale(0.988);
+    border-width: 4px;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.005);
+    border-width: 1px;
+  }
+}
+
+@keyframes outlineStop {
+  from {
+    opacity: 1;
+    transform: scale(1.005);
+    border-width: 4px;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.988);
+    border-width: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec:not(.paused) .frame,
+  .burstStart,
+  .burstStop {
+    animation: none;
+  }
 }
 
 .bar {

@@ -3,8 +3,14 @@ import { analyse } from './sound';
 import { readStorage } from '../lib/format';
 import type { ClipAudio, EditState, StripMeta } from '../types/project';
 
-export const outLength = (e: Pick<EditState, 'start' | 'end' | 'speed'>): number =>
-  (e.end - e.start) / e.speed;
+export const outLength = (e: Pick<EditState, 'start' | 'end' | 'speed' | 'segments'>): number => {
+  const segs =
+    e.segments && e.segments.length > 0
+      ? e.segments
+      : [{ start: e.start, end: e.end }];
+  const sum = segs.reduce((acc, s) => acc + Math.max(0, s.end - s.start), 0);
+  return Math.max(0.05, sum / (e.speed || 1));
+};
 
 export function freshEdit(duration: number): EditState {
   return {

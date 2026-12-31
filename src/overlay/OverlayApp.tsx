@@ -14,7 +14,9 @@ import styles from './OverlayApp.module.css';
 
 export function OverlayApp() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const prevRecOnRef = useRef(false);
   const [layout, setLayout] = useState<OverlayLayoutState>({ side: 'below', left: 0, width: 200 });
+  const [burst, setBurst] = useState<{ kind: 'start' | 'stop'; key: number } | null>(null);
   const [rec, setRec] = useState<RecordingOverlayState>({
     on: false,
     paused: false,
@@ -22,6 +24,20 @@ export function OverlayApp() {
     time: '',
     undo: false,
   });
+
+  useEffect(() => {
+    const prev = prevRecOnRef.current;
+    prevRecOnRef.current = rec.on;
+    if (prev !== rec.on) {
+      const kind = rec.on ? 'start' : 'stop';
+      const key = Date.now();
+      setBurst({ kind, key });
+      const timer = window.setTimeout(() => {
+        setBurst((cur) => (cur?.key === key ? null : cur));
+      }, 520);
+      return () => window.clearTimeout(timer);
+    }
+  }, [rec.on]);
 
   const reportHot = useCallback(() => {
     const root = rootRef.current;
@@ -101,14 +117,22 @@ export function OverlayApp() {
       : 'Record';
 
   return (
-    <div ref={rootRef} className={rootClasses}>
+    <div ref={rootRef} className={rootClasses} onContextMenu={(e) => e.preventDefault()}>
       <div
         className={styles.frame}
         style={{
           marginLeft: `${layout.left + 2}px`,
           width: `${Math.max(0, layout.width - 4)}px`,
         }}
-      />
+      >
+        {burst && (
+          <div
+            key={burst.key}
+            className={`${styles.burstRing} ${burst.kind === 'start' ? styles.burstStart : styles.burstStop}`}
+            aria-hidden="true"
+          />
+        )}
+      </div>
       <div className={styles.bar}>
         {tip && (
           <div className={styles.tip} data-motion="fade" role="tooltip">

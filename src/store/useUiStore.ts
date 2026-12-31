@@ -10,6 +10,18 @@ interface NoteState {
   phoneId?: string;
 }
 
+export interface AlertAction {
+  label: string;
+  tone?: 'default' | 'primary' | 'danger';
+  onClick?: () => void;
+}
+
+export interface AlertState {
+  title: string;
+  message?: string;
+  actions?: AlertAction[];
+}
+
 interface UiState {
   view: 'capture' | 'editor';
   title: string;
@@ -21,6 +33,7 @@ interface UiState {
   status: string;
   statusAction?: { showId: string; phoneId: string };
   note: NoteState | null;
+  alert: AlertState | null;
   prefs: AppPrefs;
 
   setView: (view: 'capture' | 'editor', title?: string) => void;
@@ -32,6 +45,8 @@ interface UiState {
   closePhoneShare: () => void;
   setStatus: (status: string, action?: { showId: string; phoneId: string }) => void;
   setNote: (note: NoteState | null) => void;
+  showAlert: (alert: AlertState) => void;
+  closeAlert: () => void;
   setPref: <K extends keyof AppPrefs>(key: K, value: AppPrefs[K]) => void;
 }
 
@@ -46,6 +61,7 @@ export const useUiStore = create<UiState>((set) => ({
   status: '',
   statusAction: undefined,
   note: null,
+  alert: null,
   prefs: loadPrefs(),
 
   setView: (view, title) =>
@@ -61,6 +77,8 @@ export const useUiStore = create<UiState>((set) => ({
   closePhoneShare: () => set({ phoneShareId: null }),
   setStatus: (status, statusAction) => set({ status: words(status), statusAction }),
   setNote: (note) => set({ note: note && { ...note, text: words(note.text) } }),
+  showAlert: (alert) => set({ alert }),
+  closeAlert: () => set({ alert: null }),
   setPref: (key, value) => {
     savePref(key, value);
     set((s) => ({ prefs: { ...s.prefs, [key]: value } }));

@@ -66,6 +66,111 @@ function notes(samples: Float32Array, rate: number, t: number): Float32Array {
 }
 
 const kept = new WeakMap<Float32Array, Map<string, Float32Array>>();
+
+export const SPEC_HOP = 240; // frames per second for silky-smooth scrolling spectrum waveform
+
+export interface SpectrumData {
+  low: Float32Array;
+  mid: Float32Array;
+  high: Float32Array;
+  peak: Float32Array;
+  norm: number;
+}
+
+const specCache = new WeakMap<Float32Array, SpectrumData>();
+
+function smoothEnvelope(src: Float32Array, passes = 2): Float32Array {
+  let cur = src;
+  const n = src.length;
+  for (let p = 0; p < passes; p++) {
+    const next = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = cur[Math.max(0, i - 1)];
+      const b = cur[i];
+      const c = cur[Math.min(n - 1, i + 1)];
+      next[i] = a * 0.25 + b * 0.5 + c * 0.25;
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/**
+ * High-resolution 3-band crossover envelope (cached per audio clip) for the
+ * full-width scrolling spectrum waveform overlay. Gently smoothed for
+ * alias-free, fluid scrolling at 60 fps in both preview and MP4 export.
+ */
+export function spectrumData(audio: ClipAudio): SpectrumData {
+  const cached = specCache.get(audio.samples);
+  if (cached) return cached;
+
+  const { samples, rate } = audio;
+  const step = rate / SPEC_HOP;
+  const n = Math.max(1, Math.floor(samples.length / step));
+  const rawLow = new Float32Array(n);
+  const rawMid = new Float32Array(n);
+  const rawHigh = new Float32Array(n);
+  const peak = new Float32Array(n);
+
+  // 2-pole lowpass (~240 Hz) isolates bass/kick; 1-pole (~2600 Hz) splits mid vs high.
+  const kLow = 1 - Math.exp((-2 * Math.PI * 240) / rate);
+  const kMid = 1 - Math.exp((-2 * Math.PI * 2600) / rate);
+  let lpL1 = 0;
+  let lpL2 = 0;
+  let lpM = 0;
+
+  for (let i = 0; i < n; i++) {
+    const from = Math.floor(i * step);
+    const to = Math.max(from + 1, Math.floor((i + 1) * step));
+    let pL = 0;
+    let pM = 0;
+    let pH = 0;
+    let pAll = 0;
+    let sL = 0;
+    let sM = 0;
+    let sH = 0;
+    for (let j = from; j < to; j++) {
+      const s = samples[j] || 0;
+      lpL1 += kLow * (s - lpL1);
+      lpL2 += kLow * (lpL1 - lpL2);
+      lpM += kMid * (s - lpM);
+      const lo = lpL2;
+      const md = lpM - lpL2;
+      const hi = s - lpM;
+      const aL = Math.abs(lo);
+      const aM = Math.abs(md);
+      const aH = Math.abs(hi);
+      const aAll = Math.abs(s);
+      if (aL > pL) pL = aL;
+      if (aM > pM) pM = aM;
+      if (aH > pH) pH = aH;
+      if (aAll > pAll) pAll = aAll;
+      sL += lo * lo;
+      sM += md * md;
+      sH += hi * hi;
+    }
+    const cnt = to - from;
+    // RMS-weighted blend keeps envelopes continuous & punchy without jagged needle spikes.
+    rawLow[i] = pL * 0.35 + Math.sqrt(sL / cnt) * 0.85;
+    rawMid[i] = (pM * 0.35 + Math.sqrt(sM / cnt) * 0.85) * 1.35;
+    rawHigh[i] = (pH * 0.35 + Math.sqrt(sH / cnt) * 0.85) * 2.15;
+    peak[i] = pAll;
+  }
+
+  const low = smoothEnvelope(rawLow, 2);
+  const mid = smoothEnvelope(rawMid, 2);
+  const high = smoothEnvelope(rawHigh, 2);
+
+  let maxEnv = 1e-4;
+  for (let i = 0; i < n; i++) {
+    const m = Math.max(low[i], mid[i], high[i]);
+    if (m > maxEnv) maxEnv = m;
+  }
+
+  const data: SpectrumData = { low, mid, high, peak, norm: Math.max(0.08, maxEnv) };
+  specCache.set(audio.samples, data);
+  return data;
+}
 function past(
   audio: ClipAudio,
   kind: string,

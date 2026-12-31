@@ -50,7 +50,21 @@
   height: 28px;
   padding: 0 var(--s2);
   font-size: var(--fs-xs);
+  line-height: 1;
   border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.backBtn {
+  gap: 5px;
+  padding: 0 10px 0 8px;
+}
+.backBtn svg {
+  display: block;
+  flex: none;
+  transform: translateY(-0.5px);
 }
 
 .exportBtn {

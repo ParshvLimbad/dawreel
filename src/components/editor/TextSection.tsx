@@ -8,10 +8,10 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { MOVES, STYLES, WEIGHTS } from '../../engine/draw';
+import { MOVES, STYLES, WEIGHTS, WRAPS } from '../../engine/draw';
 import { playback } from '../../engine/playback';
 import { useEditorStore } from '../../store/useEditorStore';
-import type { TextAlignKey, TextMoveKey, TextStyleKey } from '../../types/project';
+import type { TextAlignKey, TextMoveKey, TextStyleKey, TextWrapKey } from '../../types/project';
 import { Select } from '../ui/Select';
 import { Tooltip } from '../ui/Tooltip';
 import { FontPicker } from './FontPicker';
@@ -222,6 +222,14 @@ export function TextSection() {
                   value={String(item.weight ?? 800)}
                   onValueChange={(v) => update({ weight: Number(v) }, true)}
                   options={WEIGHTS.map(([w, lbl]) => ({ value: String(w), label: lbl }))}
+                />
+                <Select
+                  compact
+                  ariaLabel="Text wrapping mode"
+                  disabled={busy}
+                  value={item.wrap || 'normal'}
+                  onValueChange={(v) => update({ wrap: v as TextWrapKey }, true)}
+                  options={WRAPS.map(([w, lbl]) => ({ value: w, label: lbl }))}
                 />
               </div>
 
