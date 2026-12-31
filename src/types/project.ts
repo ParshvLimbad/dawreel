@@ -1,6 +1,26 @@
 export type FormatKey = '9:16' | '4:5' | '1:1' | '16:9';
 export type { Region } from './daw';
-export type LookKey = 'None' | 'Film' | 'Mono' | 'VHS' | 'CRT' | 'Leak' | 'Dream' | 'Neon' | 'Pixel' | 'Glitch';
+export type LookKey =
+  | 'None'
+  | 'Film'
+  | 'Mono'
+  | 'VHS'
+  | 'CRT'
+  | 'Leak'
+  | 'Dream'
+  | 'Neon'
+  | 'Pixel'
+  | 'Glitch'
+  | 'Poster'
+  | 'Dither'
+  | 'ASCII'
+  | 'Blueprint'
+  | 'Thermal'
+  | 'Duotone'
+  | 'Halftone'
+  | 'Kaleido'
+  | 'Slice'
+  | 'Sketch';
 export type TextStyleKey = 'Outline' | 'Plain' | 'Dark box' | 'Light box';
 export type TextMoveKey =
   | 'None'
@@ -17,11 +37,34 @@ export type TextMoveKey =
   | 'Swing'
   | 'Rise';
 export type TextAlignKey = 'left' | 'center' | 'right';
+export type TextWrapKey = 'normal' | 'balance' | 'nowrap';
 export type FontKey = 'DM Sans' | 'Segoe UI' | 'Impact' | 'Georgia' | 'Consolas';
 export type VizKey = 'Ring' | 'Bars' | 'Scope' | 'Vinyl' | 'Cassette' | 'Speakers' | 'Skyline' | 'Ridges' | 'Piano' | 'Card';
 export type BeatMoveKey = 'None' | 'Zoom' | 'Pulse' | 'Shake' | 'Flash';
 export type BgMode = 'screen' | 'visual' | 'own';
 export type FitMode = 'fill' | 'whole';
+export type WaveStyle = 'spectrum' | 'bars';
+export type WavePosition = 'bottom' | 'top';
+
+export interface WaveOptions {
+  style: WaveStyle;
+  pos: WavePosition;
+  height: number;
+  window: number;
+  gain: number;
+  opacity: number;
+  lowColor: string;
+  midColor: string;
+  highColor: string;
+  meterBg: string;
+  lows: boolean;
+  mids: boolean;
+  highs: boolean;
+  grid: boolean;
+  glow: boolean;
+  meter: boolean;
+  backdrop: boolean;
+}
 
 export interface ImageAdjust {
   brightness: number;
@@ -50,6 +93,7 @@ export interface TextLayer {
   x?: number;
   y?: number;
   align?: TextAlignKey;
+  wrap?: TextWrapKey;
   maxW?: number;
   font?: string;
   weight?: number;
@@ -76,6 +120,7 @@ export interface ResolvedTextDefaults {
   x: number;
   y: number;
   align: TextAlignKey;
+  wrap: TextWrapKey;
   maxW: number;
   font: string;
   weight: number;
@@ -98,14 +143,22 @@ export interface ResolvedTextDefaults {
   shadowY: number;
 }
 
+export interface ClipSegment {
+  start: number;
+  end: number;
+}
+
 export interface EditState {
   start: number;
   end: number;
+  segments?: ClipSegment[];
   speed: number;
   reverb: number;
   volume: number;
   fadeIn: number;
   fadeOut: number;
+  videoFadeIn?: number;
+  videoFadeOut?: number;
   voice: number;
   normalize: boolean;
   bg: BgMode;
@@ -126,8 +179,12 @@ export interface EditState {
   move: BeatMoveKey;
   moves?: BeatMoveKey[];
   motion: number;
+  beatThreshold?: number;
+  beatLock?: number;
+  beatSmooth?: number;
   bar: boolean;
   wave: boolean;
+  waveOpts?: Partial<WaveOptions>;
   accent: string;
   brand: string;
   brandFont?: string;

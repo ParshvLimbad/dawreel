@@ -484,6 +484,7 @@ fn main() {
             if let Some(m) = main.primary_monitor()? {
                 let (a, k) = (m.work_area(), m.scale_factor());
                 let size = LogicalSize::new(PANEL.0, PANEL.1).to_physical::<i32>(k);
+                main.set_size(PhysicalSize::new(size.width as u32, size.height as u32))?;
                 main.set_position(PhysicalPosition::new(a.position.x + a.size.width as i32 - size.width - (24.0 * k) as i32, a.position.y + ((a.size.height as i32 - size.height) / 2).max(0)))?;
             }
             main.show()?;

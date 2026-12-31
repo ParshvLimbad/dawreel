@@ -14,6 +14,7 @@ import {
 import { renderReel, type ExportOptions } from './exportReel';
 import { sanitizeLine, trackPlayhead } from './follow';
 import { findKey, loudest, soundChain, type SoundChain } from './sound';
+import { activeSegments, nextSegmentJump } from './timeline';
 import { ipc } from '../lib/ipc';
 import { ensureFontLoaded } from '../lib/googleFonts';
 import { clamp } from '../lib/format';
@@ -44,6 +45,10 @@ class PlaybackController {
   private thumbCanvas: HTMLCanvasElement | null = null;
   private openSeq = 0;
   private exportAbort: AbortController | null = null;
+  private shuttleRate = 1;
+  private reverseRaf = 0;
+  private reverseLastTs = 0;
+  private playBoundedToTrim = true;
 
   attachCanvas(canvas: HTMLCanvasElement | null) {
     this.canvas = canvas;
@@ -92,14 +97,26 @@ class PlaybackController {
     const tick = () => {
       const { media, edit } = useEditorStore.getState();
       if (media && edit && !media.video.paused) {
-        if (media.video.currentTime >= edit.end || media.video.ended) {
+        const t = media.video.currentTime;
+        if (this.playBoundedToTrim && edit.segments && edit.segments.length > 1) {
+          const jumpTo = nextSegmentJump(edit.segments, t);
+          if (jumpTo !== null) {
+            this.seek(jumpTo);
+            void media.video.play();
+            this.paint();
+            this.rafId = requestAnimationFrame(tick);
+            return;
+          }
+        }
+        const limit = this.playBoundedToTrim ? edit.end : media.duration;
+        if (t >= limit || media.video.ended) {
           if (useUiStore.getState().prefs.loop) {
-            this.seek(edit.start);
+            this.seek(this.playBoundedToTrim ? edit.start : 0);
             void media.video.play();
           } else {
             media.video.pause();
             media.own?.video.pause();
-            this.seek(edit.end);
+            this.seek(limit);
             useEditorStore.getState().setPlaying(false);
           }
         }
@@ -110,7 +127,105 @@ class PlaybackController {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  private stopReverse() {
+    if (this.reverseRaf) {
+      cancelAnimationFrame(this.reverseRaf);
+      this.reverseRaf = 0;
+    }
+    this.reverseLastTs = 0;
+  }
+
+  stopShuttle() {
+    this.stopReverse();
+    this.shuttleRate = 1;
+    const { media, edit } = useEditorStore.getState();
+    if (media && edit) {
+      media.video.playbackRate = edit.speed;
+    }
+    useEditorStore.getState().setShuttleRate(1);
+  }
+
+  /** DaVinci Resolve-style J / K / L shuttle playback (-4x, -2x, -1x, 0, 1x, 2x, 4x). */
+  shuttle(dir: -1 | 0 | 1) {
+    const { media, edit, busy } = useEditorStore.getState();
+    if (!media || !edit || busy) return;
+
+    if (dir === 0) {
+      this.stopShuttle();
+      media.video.pause();
+      media.own?.video.pause();
+      useEditorStore.getState().setPlaying(false);
+      this.paint();
+      return;
+    }
+
+    if (dir === 1) {
+      this.stopReverse();
+      const next =
+        media.video.paused || this.shuttleRate < 0
+          ? 1
+          : this.shuttleRate === 1
+            ? 2
+            : this.shuttleRate === 2
+              ? 4
+              : 4;
+      this.shuttleRate = next;
+      useEditorStore.getState().setShuttleRate(next);
+      const t = media.video.currentTime;
+      if (t >= media.duration - 0.05) {
+        this.seek(0);
+        this.playBoundedToTrim = false;
+      } else {
+        this.playBoundedToTrim = t >= edit.start - 0.02 && t < edit.end - 0.05;
+      }
+      media.video.playbackRate = Math.min(8, edit.speed * next);
+      void this.deck?.ac.resume();
+      void media.video.play();
+      void media.own?.video.play();
+      useEditorStore.getState().setPlaying(true);
+      this.paint();
+      return;
+    }
+
+    // Reverse shuttle (J): step backward smoothly via rAF since HTMLVideoElement disallows negative rate.
+    media.video.pause();
+    media.own?.video.pause();
+    const next =
+      this.shuttleRate > 0 || !this.reverseRaf
+        ? -1
+        : this.shuttleRate === -1
+          ? -2
+          : -4;
+    this.shuttleRate = next;
+    useEditorStore.getState().setShuttleRate(next);
+    useEditorStore.getState().setPlaying(true);
+    const startT = media.video.currentTime;
+    const minT = startT >= edit.start - 0.02 && startT <= edit.end + 0.02 ? edit.start : 0;
+    this.reverseLastTs = performance.now();
+    if (!this.reverseRaf) {
+      const step = (ts: number) => {
+        const st = useEditorStore.getState();
+        if (!st.media || !st.edit || this.shuttleRate >= 0) {
+          this.stopReverse();
+          return;
+        }
+        const dt = Math.min(0.1, (ts - this.reverseLastTs) / 1000);
+        this.reverseLastTs = ts;
+        const targetT = st.media.video.currentTime + this.shuttleRate * st.edit.speed * dt;
+        if (targetT <= minT) {
+          this.seek(minT);
+          this.shuttle(0);
+          return;
+        }
+        this.seek(targetT);
+        this.reverseRaf = requestAnimationFrame(step);
+      };
+      this.reverseRaf = requestAnimationFrame(step);
+    }
+  }
+
   private stopLoop() {
+    this.stopReverse();
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -154,7 +269,7 @@ class PlaybackController {
     for (const v of [media.video, media.own?.video]) {
       if (v) {
         v.preservesPitch = false;
-        v.playbackRate = v === media.video ? edit.speed : 1;
+        v.playbackRate = v === media.video ? edit.speed * (this.shuttleRate > 0 ? this.shuttleRate : 1) : 1;
       }
     }
     this.deck.chain.set(edit, media.audio.peak, Boolean(media.voice));
@@ -297,6 +412,7 @@ class PlaybackController {
     const { media, loading, busy } = useEditorStore.getState();
     if ((!media && !loading) || busy) return;
     this.stopLoop();
+    this.shuttleRate = 1;
     if (media) {
       media.video.pause();
       media.own?.video.pause();
@@ -378,14 +494,25 @@ class PlaybackController {
   togglePlay() {
     const { media, edit, busy } = useEditorStore.getState();
     if (!media || !edit || busy) return;
+    if (this.reverseRaf) {
+      this.shuttle(0);
+      return;
+    }
     if (media.video.paused) {
+      this.stopShuttle();
       const t = media.video.currentTime;
-      if (t < edit.start || t >= edit.end - 0.05) this.seek(edit.start);
+      if (t >= media.duration - 0.05) {
+        this.seek(0);
+        this.playBoundedToTrim = false;
+      } else {
+        this.playBoundedToTrim = t >= edit.start - 0.02 && t < edit.end - 0.05;
+      }
       void this.deck?.ac.resume();
       void media.video.play();
       void media.own?.video.play();
       useEditorStore.getState().setPlaying(true);
     } else {
+      this.stopShuttle();
       media.video.pause();
       media.own?.video.pause();
       useEditorStore.getState().setPlaying(false);
@@ -393,17 +520,18 @@ class PlaybackController {
     this.paint();
   }
 
-  stepFrame(delta: -1 | 1) {
+  stepFrame(delta: -1 | 1, frames = 1) {
     const { media, edit, busy } = useEditorStore.getState();
     if (!media || !edit || busy) return;
+    this.stopShuttle();
     media.video.pause();
     media.own?.video.pause();
     useEditorStore.getState().setPlaying(false);
-    const step = 1 / (edit.fps || 60);
-    this.seek(clamp(media.video.currentTime + delta * step, edit.start, edit.end));
+    const step = (frames / (edit.fps || 60)) * (edit.speed || 1);
+    this.seek(clamp(media.video.currentTime + delta * step, 0, media.duration));
   }
 
-  setEdge(which: 'start' | 'end', rawT: number, exact = false) {
+  setEdge(which: 'start' | 'end', rawT: number, exact = false, recordHistory = false) {
     const { media, edit } = useEditorStore.getState();
     if (!media || !edit) return;
     let t = rawT;
@@ -414,13 +542,58 @@ class PlaybackController {
     const min = Math.min(0.5, media.duration);
     if (which === 'start') {
       const start = clamp(t, 0, edit.end - min);
-      useEditorStore.getState().patchEdit({ start });
+      const segs = edit.segments && edit.segments.length > 0 ? edit.segments : null;
+      const nextSegs = segs
+        ? segs.map((s, i) => (i === 0 ? { ...s, start: Math.min(start, s.end - 0.1) } : s))
+        : undefined;
+      useEditorStore.getState().patchEdit({ start, segments: nextSegs }, recordHistory);
       this.seek(start);
     } else {
       const end = clamp(t, edit.start + min, media.duration);
-      useEditorStore.getState().patchEdit({ end });
+      const segs = edit.segments && edit.segments.length > 0 ? edit.segments : null;
+      const nextSegs = segs
+        ? segs.map((s, i) => (i === segs.length - 1 ? { ...s, end: Math.max(end, s.start + 0.1) } : s))
+        : undefined;
+      useEditorStore.getState().patchEdit({ end, segments: nextSegs }, recordHistory);
       this.seek(Math.max(edit.start, end - 0.03));
     }
+    this.scheduleSave();
+  }
+
+  setWindow(start: number, end: number, recordHistory = false) {
+    const { media, edit } = useEditorStore.getState();
+    if (!media || !edit) return;
+    const clampedStart = clamp(start, 0, media.duration);
+    const clampedEnd = clamp(end, clampedStart + 0.1, media.duration);
+    const delta = clampedStart - edit.start;
+    const sameLen = Math.abs((clampedEnd - clampedStart) - (edit.end - edit.start)) < 0.02;
+    const segs =
+      sameLen && edit.segments && edit.segments.length > 1
+        ? activeSegments(edit).map((s) => ({
+            start: clamp(s.start + delta, 0, media.duration),
+            end: clamp(s.end + delta, 0, media.duration),
+          }))
+        : undefined;
+    useEditorStore
+      .getState()
+      .patchEdit({ start: clampedStart, end: clampedEnd, segments: segs }, recordHistory);
+    if (media.video.currentTime < clampedStart || media.video.currentTime > clampedEnd) {
+      this.seek(clampedStart);
+    }
+    this.scheduleSave();
+  }
+
+  setFade(
+    which: 'fadeIn' | 'fadeOut' | 'videoFadeIn' | 'videoFadeOut',
+    seconds: number,
+    recordHistory = false,
+  ) {
+    const { edit } = useEditorStore.getState();
+    if (!edit) return;
+    const maxFade = Math.max(0, outLength(edit));
+    const val = clamp(Math.round(seconds * 100) / 100, 0, maxFade);
+    useEditorStore.getState().patchEdit({ [which]: val }, recordHistory);
+    if (which === 'fadeIn' || which === 'fadeOut') this.applySound();
     this.scheduleSave();
   }
 
@@ -435,7 +608,7 @@ class PlaybackController {
       if (s >= 0 && s + len <= media.duration) start = s;
     }
     start = clamp(start, 0, media.duration - len);
-    useEditorStore.getState().patchEdit({ start, end: start + len }, true);
+    useEditorStore.getState().patchEdit({ start, end: start + len, segments: undefined }, true);
     this.seek(start);
     this.scheduleSave();
   }
@@ -459,13 +632,16 @@ class PlaybackController {
       hideTextIndex: editingTextIdx,
       staticText: media.video.paused,
     });
+    const insideTrim = t >= edit.start && t <= edit.end;
     const now = (t - edit.start) / edit.speed;
     const left = (edit.end - t) / edit.speed;
     const muted = useUiStore.getState().prefs.mute;
     if (this.deck) {
       this.deck.fade.gain.value = muted
         ? 0
-        : clamp(Math.min(edit.fadeIn ? now / edit.fadeIn : 1, edit.fadeOut ? left / edit.fadeOut : 1), 0, 1);
+        : insideTrim
+          ? clamp(Math.min(edit.fadeIn ? now / edit.fadeIn : 1, edit.fadeOut ? left / edit.fadeOut : 1), 0, 1)
+          : 1;
     }
     useEditorStore.getState().setCurrentTime(t);
     this.emitPaint();

@@ -181,20 +181,64 @@ export function LookSection() {
           );
         })}
       </div>
-      <Tooltip label="Beat motion intensity">
-        <label className="slide">
-          Strength
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={busy}
-            value={edit.motion}
-            onChange={(e) => update({ motion: Number(e.target.value) })}
-          />
-        </label>
-      </Tooltip>
+      <div className="grid">
+        <Tooltip label="Beat motion intensity">
+          <label className="slide">
+            Strength
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              disabled={busy}
+              value={edit.motion}
+              onChange={(e) => update({ motion: Number(e.target.value) })}
+            />
+          </label>
+        </Tooltip>
+        <Tooltip label="Ignore weaker hits so only core kicks trigger motion">
+          <label className="slide">
+            Threshold
+            <input
+              type="range"
+              min={0}
+              max={0.85}
+              step={0.01}
+              disabled={busy}
+              value={edit.beatThreshold ?? 0.3}
+              onChange={(e) => update({ beatThreshold: Number(e.target.value) })}
+            />
+          </label>
+        </Tooltip>
+        <Tooltip label="Lock motion to BPM grid (0% = pure lowpass audio, 100% = strict BPM)">
+          <label className="slide">
+            BPM lock
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              disabled={busy}
+              value={edit.beatLock ?? 0.65}
+              onChange={(e) => update({ beatLock: Number(e.target.value) })}
+            />
+          </label>
+        </Tooltip>
+        <Tooltip label="Smooth attack & decay of beat motion (0% = snappy hit, 100% = silky glide)">
+          <label className="slide">
+            Smooth
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              disabled={busy}
+              value={edit.beatSmooth ?? 0.35}
+              onChange={(e) => update({ beatSmooth: Number(e.target.value) })}
+            />
+          </label>
+        </Tooltip>
+      </div>
     </>
   );
 }

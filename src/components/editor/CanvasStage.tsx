@@ -485,21 +485,60 @@ export function CanvasStage() {
     const item = edit.texts[editingTextIdx];
     if (!item) return undefined;
     const m = measureTextBox(ctx, item, r.cw, r.ch);
-    const tl = toScreen(m.left, m.top, r);
+    const isBox = m.d.style.endsWith('box');
     const isLightBox = m.d.style === 'Light box' && !m.d.boxColor;
+    const isOutline = m.d.style === 'Outline';
+    const fontPx = m.d.size * r.scale;
+    const lhPx = m.lh * r.scale;
+    const padX = m.padX * r.scale;
+    const padY = m.padY * r.scale;
+    const maxBoxW = Math.max(m.w, Math.max(m.d.size, r.cw * m.d.maxW) + m.padX * 2);
+    const nowrap = m.d.wrap === 'nowrap';
+    // Use the canvas wrap width for normal/balance so the textarea never re-wraps a word early.
+    const boxW = (nowrap ? m.w : maxBoxW) * r.scale + 4;
+    const boxH = Math.max(lhPx, m.h * r.scale) + 4;
+    const axScreen = toScreen(m.ax, m.ay, r);
+    const topScreen = toScreen(m.left, m.top, r).y;
+    const left =
+      m.d.align === 'left'
+        ? axScreen.x - padX - 2
+        : m.d.align === 'right'
+          ? axScreen.x + padX - boxW + 2
+          : axScreen.x - boxW / 2;
+    const strokeCol = m.d.strokeColor || '#000000';
+    // Chromium <textarea> ignores paint-order, so -webkit-text-stroke eats into the fill and shrinks glyphs.
+    // Render the outline with an 8-way text-shadow instead so font weight & size stay 100% identical.
+    const s = Math.max(1, (fontPx * m.d.strokeW) / 2);
+    const outlineShadow = isOutline
+      ? `${-s}px ${-s}px 0 ${strokeCol}, ${s}px ${-s}px 0 ${strokeCol}, ${-s}px ${s}px 0 ${strokeCol}, ${s}px ${s}px 0 ${strokeCol}, 0 ${-s}px 0 ${strokeCol}, 0 ${s}px 0 ${strokeCol}, ${-s}px 0 0 ${strokeCol}, ${s}px 0 0 ${strokeCol}`
+      : undefined;
+    const dropShadow = m.d.shadow
+      ? `${(m.d.shadowX ?? 0) * r.scale}px ${(m.d.shadowY ?? 6) * r.scale}px ${(m.d.shadowBlur ?? 16) * r.scale}px ${m.d.shadowColor || 'rgba(0,0,0,0.75)'}`
+      : isOutline
+        ? undefined
+        : `0 0 ${Math.round(18 * r.scale)}px rgba(0,0,0,0.6)`;
+    const combinedShadow = [outlineShadow, dropShadow].filter(Boolean).join(', ') || undefined;
     return {
-      left: `${tl.x}px`,
-      top: `${tl.y}px`,
-      width: `${Math.max(96, m.w * r.scale + 16)}px`,
-      minHeight: `${Math.max(30, m.h * r.scale + 8)}px`,
+      left: `${left}px`,
+      top: `${topScreen - 2}px`,
+      width: `${boxW}px`,
+      height: `${boxH}px`,
+      padding: `${padY}px ${padX}px`,
       fontFamily: `"${m.d.font}", sans-serif`,
       fontWeight: m.d.weight,
-      fontSize: `${Math.max(12, m.d.size * r.scale)}px`,
-      lineHeight: m.d.lineH,
+      fontSize: `${fontPx}px`,
+      lineHeight: `${lhPx}px`,
+      letterSpacing: '0px',
       textAlign: m.d.align,
+      whiteSpace: nowrap ? 'pre' : 'pre-wrap',
+      wordBreak: nowrap ? 'normal' : 'normal',
+      overflowWrap: nowrap ? 'normal' : 'break-word',
       color: isLightBox && m.d.color.toLowerCase() === '#ffffff' ? '#111111' : m.d.color,
-      background:
-        m.d.boxColor || (isLightBox ? 'rgba(255,255,255,0.94)' : 'rgba(16,19,15,0.92)'),
+      background: isBox
+        ? m.d.boxColor || (isLightBox ? 'rgba(255,255,255,0.92)' : 'rgba(12,14,10,0.86)')
+        : 'transparent',
+      borderRadius: isBox ? `${Math.round(m.d.boxRadius * r.scale)}px` : '4px',
+      textShadow: combinedShadow,
       transform: m.d.rotate ? `rotate(${m.d.rotate}deg)` : undefined,
       transformOrigin: 'center center',
     } as const;

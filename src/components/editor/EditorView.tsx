@@ -1,6 +1,7 @@
 import { FolderOpen, Smartphone, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { playback } from '../../engine/playback';
+import { computeJumpTargets, nextEditPoint, prevEditPoint } from '../../engine/timeline';
 import { clamp, readStorage, writeStorage } from '../../lib/format';
 import { ipc } from '../../lib/ipc';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -80,6 +81,34 @@ export function EditorView() {
         playback.scheduleSave();
         return;
       }
+      if (mod && e.code === 'KeyB') {
+        e.preventDefault();
+        const maxRel = Math.max(0.2, (st.media.duration - st.edit.start) / st.edit.speed);
+        const tNow = st.media.video.currentTime;
+        const rel = (tNow - st.edit.start) / st.edit.speed;
+        if (st.selectedTextIdx >= 0 && st.edit.texts[st.selectedTextIdx]) {
+          if (st.splitTextAt(st.selectedTextIdx, rel, maxRel)) {
+            playback.scheduleSave();
+            return;
+          }
+        }
+        if (st.splitClipAt(tNow)) {
+          playback.scheduleSave();
+          return;
+        }
+        for (let i = st.edit.texts.length - 1; i >= 0; i--) {
+          if (st.splitTextAt(i, rel, maxRel)) {
+            playback.scheduleSave();
+            return;
+          }
+        }
+        return;
+      }
+      if (e.altKey && !mod && e.code === 'KeyX') {
+        e.preventDefault();
+        playback.setWindow(0, st.media.duration, true);
+        return;
+      }
       if (e.key === 'Escape' && st.selectedTextIdx >= 0) {
         st.setSelectedText(-1);
         return;
@@ -90,7 +119,83 @@ export function EditorView() {
         playback.scheduleSave();
         return;
       }
-      if (st.selectedTextIdx >= 0 && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+      if (!mod && !e.altKey && !e.shiftKey && e.code === 'KeyN') {
+        e.preventDefault();
+        const ui = useUiStore.getState();
+        ui.setPref('snapGuides', !ui.prefs.snapGuides);
+        return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && e.code === 'KeyJ') {
+        e.preventDefault();
+        playback.shuttle(-1);
+        return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        e.preventDefault();
+        playback.shuttle(0);
+        return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && e.code === 'KeyL') {
+        e.preventDefault();
+        playback.shuttle(1);
+        return;
+      }
+      if (!mod && e.key === 'Home') {
+        e.preventDefault();
+        playback.seek(e.shiftKey ? 0 : st.edit.start);
+        return;
+      }
+      if (!mod && e.key === 'End') {
+        e.preventDefault();
+        playback.seek(e.shiftKey ? st.media.duration : st.edit.end);
+        return;
+      }
+      if (!mod && !e.altKey && st.selectedTextIdx >= 0 && (e.key === '[' || e.key === ']')) {
+        e.preventDefault();
+        const item = st.edit.texts[st.selectedTextIdx];
+        if (!item) return;
+        const maxRel = Math.max(0.2, (st.media.duration - st.edit.start) / st.edit.speed);
+        const rel = Math.max(0, Math.round(((st.media.video.currentTime - st.edit.start) / st.edit.speed) * 100) / 100);
+        if (e.key === '[' && rel < (item.to ?? maxRel) - 0.15) {
+          st.updateText(st.selectedTextIdx, { from: rel }, true);
+          playback.scheduleSave();
+        } else if (e.key === ']' && rel > (item.from ?? 0) + 0.15) {
+          st.updateText(st.selectedTextIdx, { to: Math.max((item.from ?? 0) + 0.2, rel) }, true);
+          playback.scheduleSave();
+        }
+        return;
+      }
+      if (st.selectedTextIdx >= 0 && e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        const item = st.edit.texts[st.selectedTextIdx];
+        if (!item) return;
+        const dir = e.key === 'ArrowLeft' ? -1 : 1;
+        const step = st.edit.snap && st.edit.bpm ? 60 / st.edit.bpm / st.edit.speed : e.shiftKey ? 0.5 : 0.1;
+        const maxRel = Math.max(0.2, (st.media.duration - st.edit.start) / st.edit.speed);
+        const origFrom = item.from ?? 0;
+        const origTo = item.to == null ? Math.max(origFrom + 0.2, (st.edit.end - st.edit.start) / st.edit.speed) : item.to;
+        const len = Math.max(0.2, origTo - origFrom);
+        const nextFrom = Math.round(clamp(origFrom + dir * step, 0, Math.max(0, maxRel - len)) * 100) / 100;
+        const nextTo = Math.round((nextFrom + len) * 100) / 100;
+        st.updateText(st.selectedTextIdx, { from: nextFrom, to: nextTo }, true);
+        playback.scheduleSave();
+        return;
+      }
+      if (st.selectedTextIdx < 0 && !mod && !e.altKey) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          playback.stepFrame(e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey ? 10 : 1);
+          return;
+        }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const targets = computeJumpTargets(st.media.duration, st.edit, st.media.cuts);
+          const cur = st.media.video.currentTime;
+          playback.seek(e.key === 'ArrowUp' ? prevEditPoint(cur, targets) : nextEditPoint(cur, targets));
+          return;
+        }
+      }
+      if (st.selectedTextIdx >= 0 && !e.altKey && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
         e.preventDefault();
         const item = st.edit.texts[st.selectedTextIdx];
         if (!item) return;
@@ -115,7 +220,7 @@ export function EditorView() {
         return;
       }
       if (/^Key[IO]$/.test(e.code) && !mod) {
-        playback.setEdge(e.code === 'KeyI' ? 'start' : 'end', st.media.video.currentTime);
+        playback.setEdge(e.code === 'KeyI' ? 'start' : 'end', st.media.video.currentTime, false, true);
         return;
       }
       if (e.code === 'Space' && tag !== 'BUTTON') {

@@ -1,4 +1,11 @@
 import { create } from 'zustand';
+import {
+  activeSegments,
+  deleteSegmentAt,
+  mergeSegmentsAt,
+  splitSegmentsAt,
+  splitTextLayerTiming,
+} from '../engine/timeline';
 import { clamp } from '../lib/format';
 import type { ClipAudio, EditState, StripCut, StripMeta, TextLayer } from '../types/project';
 
@@ -35,6 +42,7 @@ interface EditorState {
   exportResult: { file: string; id: string } | null;
   exportError: string;
   playing: boolean;
+  shuttleRate: number;
   currentTime: number;
   selectedTextIdx: number;
   editingTextIdx: number;
@@ -51,6 +59,7 @@ interface EditorState {
   setExportResult: (res: { file: string; id: string } | null) => void;
   setExportError: (err: string) => void;
   setPlaying: (playing: boolean) => void;
+  setShuttleRate: (rate: number) => void;
   setCurrentTime: (t: number) => void;
   setSelectedText: (idx: number) => void;
   setEditingText: (idx: number) => void;
@@ -61,12 +70,18 @@ interface EditorState {
   redo: () => EditState | null;
 
   patchEdit: (patch: Partial<EditState>, recordHistory?: boolean) => void;
-  addText: (text?: string) => number;
+  addText: (text?: string, fromRel?: number) => number;
   updateText: (idx: number, patch: Partial<TextLayer>, recordHistory?: boolean) => void;
   commitTextDrag: (idx: number, patch: Partial<TextLayer>, beforeSnapshot: EditState | null) => void;
   duplicateText: (idx: number) => void;
+  splitTextAt: (idx: number, relTime: number, maxRel: number) => boolean;
+  splitClipAt: (time: number) => boolean;
+  deleteClipSegment: (idx: number) => boolean;
+  mergeClipSegment: (idx: number) => boolean;
+  resetClipCuts: () => void;
   deleteText: (idx: number) => void;
   moveText: (idx: number, dir: -1 | 1) => void;
+  reorderText: (fromIdx: number, toIdx: number) => void;
   copyTextStyle: (idx: number) => void;
   pasteTextStyle: (idx: number) => void;
 }
@@ -89,6 +104,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   exportResult: null,
   exportError: '',
   playing: false,
+  shuttleRate: 1,
   currentTime: 0,
   selectedTextIdx: -1,
   editingTextIdx: -1,
@@ -107,6 +123,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       exportResult: null,
       exportError: '',
       playing: false,
+      shuttleRate: 1,
       currentTime: edit.start,
       selectedTextIdx: -1,
       editingTextIdx: -1,
@@ -125,6 +142,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       exportResult: null,
       exportError: '',
       playing: false,
+      shuttleRate: 1,
       currentTime: 0,
       selectedTextIdx: -1,
       editingTextIdx: -1,
@@ -139,6 +157,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setExportResult: (exportResult) => set({ exportResult }),
   setExportError: (exportError) => set({ exportError }),
   setPlaying: (playing) => set({ playing }),
+  setShuttleRate: (shuttleRate) => set({ shuttleRate }),
   setCurrentTime: (currentTime) => set({ currentTime }),
   setSelectedText: (selectedTextIdx) => set({ selectedTextIdx }),
   setEditingText: (editingTextIdx) => set({ editingTextIdx }),
@@ -194,7 +213,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return { edit: { ...s.edit, ...patch }, history, redoStack };
     }),
 
-  addText: (text = '') => {
+  addText: (text = '', fromRel = 0) => {
     const s = get();
     if (!s.edit) return -1;
     const n = s.edit.texts.length;
@@ -210,7 +229,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       maxW: 0.84,
       x: 0.5,
       y: clamp(0.18 + n * 0.12, 0.08, 0.9),
-      from: 0,
+      from: Math.max(0, Math.round(fromRel * 100) / 100),
       to: null,
     };
     set({
@@ -255,6 +274,103 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       };
     }),
 
+  splitTextAt: (idx, relTime, maxRel) => {
+    const s = get();
+    if (!s.edit || !s.edit.texts[idx]) return false;
+    const orig = s.edit.texts[idx];
+    const parts = splitTextLayerTiming(orig.from, orig.to, relTime, maxRel);
+    if (!parts) return false;
+    const left: TextLayer = { ...orig, from: parts.left.from, to: parts.left.to };
+    const right: TextLayer = {
+      ...(JSON.parse(JSON.stringify(orig)) as TextLayer),
+      from: parts.right.from,
+      to: parts.right.to,
+    };
+    const texts = [...s.edit.texts];
+    texts.splice(idx, 1, left, right);
+    set({
+      history: appendHistory(s.history, cloneEdit(s.edit)),
+      redoStack: [],
+      edit: { ...s.edit, texts },
+      selectedTextIdx: idx + 1,
+      editingTextIdx: -1,
+    });
+    return true;
+  },
+
+  splitClipAt: (time) => {
+    const s = get();
+    if (!s.edit) return false;
+    const cur = activeSegments(s.edit);
+    const next = splitSegmentsAt(cur, time, 0.25);
+    if (!next) return false;
+    set({
+      history: appendHistory(s.history, cloneEdit(s.edit)),
+      redoStack: [],
+      edit: {
+        ...s.edit,
+        segments: next,
+        start: next[0].start,
+        end: next[next.length - 1].end,
+      },
+    });
+    return true;
+  },
+
+  deleteClipSegment: (idx) => {
+    const s = get();
+    if (!s.edit) return false;
+    const cur = activeSegments(s.edit);
+    const next = deleteSegmentAt(cur, idx);
+    if (!next) return false;
+    set({
+      history: appendHistory(s.history, cloneEdit(s.edit)),
+      redoStack: [],
+      edit: {
+        ...s.edit,
+        segments: next,
+        start: next[0].start,
+        end: next[next.length - 1].end,
+      },
+    });
+    return true;
+  },
+
+  mergeClipSegment: (idx) => {
+    const s = get();
+    if (!s.edit) return false;
+    const cur = activeSegments(s.edit);
+    const next = mergeSegmentsAt(cur, idx);
+    if (!next) return false;
+    const single = next.length === 1;
+    set({
+      history: appendHistory(s.history, cloneEdit(s.edit)),
+      redoStack: [],
+      edit: {
+        ...s.edit,
+        segments: single ? undefined : next,
+        start: next[0].start,
+        end: next[next.length - 1].end,
+      },
+    });
+    return true;
+  },
+
+  resetClipCuts: () => {
+    const s = get();
+    if (!s.edit || !s.media) return;
+    set({
+      history: appendHistory(s.history, cloneEdit(s.edit)),
+      redoStack: [],
+      edit: {
+        ...s.edit,
+        segments: undefined,
+        start: 0,
+        end: s.media.duration,
+      },
+    });
+  },
+
   deleteText: (idx) =>
     set((s) => {
       if (!s.edit || !s.edit.texts[idx]) return {};
@@ -282,6 +398,33 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       let sel = s.selectedTextIdx;
       if (sel === idx) sel = to;
       else if (sel === to) sel = idx;
+      return {
+        history: appendHistory(s.history, cloneEdit(s.edit)),
+        redoStack: [],
+        edit: { ...s.edit, texts },
+        selectedTextIdx: sel,
+      };
+    }),
+
+  reorderText: (fromIdx, toIdx) =>
+    set((s) => {
+      if (!s.edit) return {};
+      if (
+        fromIdx === toIdx ||
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= s.edit.texts.length ||
+        toIdx >= s.edit.texts.length
+      ) {
+        return {};
+      }
+      const texts = [...s.edit.texts];
+      const [it] = texts.splice(fromIdx, 1);
+      texts.splice(toIdx, 0, it);
+      let sel = s.selectedTextIdx;
+      if (sel === fromIdx) sel = toIdx;
+      else if (fromIdx < toIdx && sel > fromIdx && sel <= toIdx) sel--;
+      else if (fromIdx > toIdx && sel >= toIdx && sel < fromIdx) sel++;
       return {
         history: appendHistory(s.history, cloneEdit(s.edit)),
         redoStack: [],

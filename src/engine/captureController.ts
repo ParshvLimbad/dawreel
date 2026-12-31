@@ -405,7 +405,11 @@ class CaptureController {
       });
       await playback.openEditor(finalId, this.closeStream);
     } catch (e) {
-      alert(`Recording could not be saved: ${(e as Error).message ?? e}`);
+      useUiStore.getState().showAlert({
+        title: 'Recording could not be saved',
+        message: String((e as Error).message ?? e),
+        actions: [{ label: 'OK', tone: 'primary' }],
+      });
     } finally {
       cap.setBusy(false);
       cap.setRec({ joiningPct: null });
