@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { words } from '../lib/ipc';
 import { loadPrefs, savePref, type AppPrefs } from '../lib/settings';
 
 export type StatusKind = '' | 'ok' | 'bad';
@@ -74,8 +75,8 @@ export const useUiStore = create<UiState>((set) => ({
   setExportOpen: (exportOpen) => set({ exportOpen }),
   openPhoneShare: (phoneShareId) => set({ phoneShareId }),
   closePhoneShare: () => set({ phoneShareId: null }),
-  setStatus: (status, statusAction) => set({ status, statusAction }),
-  setNote: (note) => set({ note }),
+  setStatus: (status, statusAction) => set({ status: words(status), statusAction }),
+  setNote: (note) => set({ note: note && { ...note, text: words(note.text) } }),
   showAlert: (alert) => set({ alert }),
   closeAlert: () => set({ alert: null }),
   setPref: (key, value) => {

@@ -111,12 +111,12 @@
   filter: none;
 }
 .winBtn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.0605);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   filter: none;
 }
 .winBtn:active:not(:disabled) {
-  background: rgba(255, 255, 255, 0.0419);
-  color: rgba(255, 255, 255, 0.786);
+  background: color-mix(in srgb, var(--text) 4.2%, transparent);
+  color: color-mix(in srgb, var(--text) 78.6%, transparent);
   filter: none;
 }
 .winBtn.close:hover:not(:disabled) {

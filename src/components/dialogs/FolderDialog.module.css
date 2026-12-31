@@ -1,0 +1,90 @@
+.dialog {
+  width: 560px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+
+/* Cut off at the front: the end of a path says the most. */
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  height: 300px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.places,
+.list {
+  overflow-y: auto;
+  padding: var(--s1);
+}
+.places {
+  border-right: 1px solid var(--line);
+}
+
+.places button,
+.list > button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 7px var(--s2);
+  background: transparent;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+}
+.places button svg,
+.list > button svg {
+  color: var(--dim);
+}
+.places button:hover,
+.list > button:hover,
+.places .current {
+  background: var(--fill-neutral);
+  filter: none;
+}
+.places span,
+.list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.newRow {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s1);
+}
+.newRow input {
+  flex: 1;
+}
+
+.error {
+  margin: var(--s2) 0 0;
+  font-size: var(--fs-xs);
+  color: var(--bad);
+}
+
+.foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}

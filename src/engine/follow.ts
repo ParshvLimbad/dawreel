@@ -223,6 +223,21 @@ export function sanitizeLine(line: number[]): number[] {
   if (!keep.some(Boolean)) return line;
 
   // Compute the dominant anchor (weighted median of kept segments) to drop brief outlier blips.
+  // A page jump also moves the line far away, but it then carries on from there. Only a detour that starts and
+  // ends at the same place is a false lock, so the first and last stretch of a take are never dropped here.
+  const detour = (idx: number): boolean => {
+    let before = idx - 1;
+    let after = idx + 1;
+    while (before >= 0 && !keep[before]) before--;
+    while (after < segments.length && !keep[after]) after++;
+    if (before < 0 || after >= segments.length) return false;
+    const from = line[segments[before].end];
+    const to = line[segments[after].start];
+    const gone = (segments[after].start - segments[before].end) / LINE_FPS;
+    const expected = from + Math.max(0, segments[before].slope) * gone;
+    return Math.min(Math.abs(to - from), Math.abs(to - expected)) < 0.03;
+  };
+
   const keptVals: number[] = [];
   segments.forEach((s, idx) => {
     if (!keep[idx]) return;
@@ -235,7 +250,7 @@ export function sanitizeLine(line: number[]): number[] {
     if (!keep[idx]) return;
     const len = s.end - s.start + 1;
     // Brief jump (< 1.5s) far (> 6%) from the dominant playhead track → treat as false lock
-    if (len < LINE_FPS * 1.5 && Math.abs(s.median - anchor) > 0.06) {
+    if (len < LINE_FPS * 1.5 && Math.abs(s.median - anchor) > 0.06 && detour(idx)) {
       keep[idx] = false;
     }
   });
@@ -246,7 +261,7 @@ export function sanitizeLine(line: number[]): number[] {
   segments.forEach((s, idx) => {
     if (!keep[idx]) return;
     const len = s.end - s.start + 1;
-    if (Math.abs(s.slope) < 0.005 && Math.abs(s.median - anchor) > 0.15 && len < line.length * 0.3) {
+    if (Math.abs(s.slope) < 0.005 && Math.abs(s.median - anchor) > 0.15 && len < line.length * 0.3 && detour(idx)) {
       keep[idx] = false;
     }
   });

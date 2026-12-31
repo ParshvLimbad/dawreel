@@ -1,5 +1,6 @@
 // Pictures drawn from the sound alone. Everything is computed from the samples around time t, so the export
 // matches the preview exactly and any moment can be drawn on its own.
+import { filtered } from './filter';
 import { fft, kickAt, shiftKey } from './sound';
 import type { ClipAudio, EditState, VizKey } from '../types/project';
 
@@ -214,9 +215,9 @@ const box = (ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number |
 const fmtClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function fitText(ctx: Ctx2D, text: string, x: number, y: number, max: number, size: number, weight = 700) {
-  ctx.font = `${weight} ${size}px "Segoe UI", sans-serif`;
+  ctx.font = `${weight} ${size}px "Segoe UI", system-ui, sans-serif`;
   const w = ctx.measureText(text).width;
-  if (w > max) ctx.font = `${weight} ${(size * max) / w}px "Segoe UI", sans-serif`;
+  if (w > max) ctx.font = `${weight} ${(size * max) / w}px "Segoe UI", system-ui, sans-serif`;
   ctx.fillText(text, x, y);
 }
 
@@ -712,7 +713,7 @@ const drawMap: Record<VizKey, (ctx: Ctx2D, args: VizDrawArgs) => void> = {
     }
     const all = (edit.end - edit.start) / edit.speed;
     ctx.fillStyle = '#9ba394';
-    ctx.font = '500 26px "Segoe UI", sans-serif';
+    ctx.font = '500 26px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(fmtClock(done * all), x + 44, y + 1068);
     ctx.textAlign = 'right';
     ctx.fillText(fmtClock(all), -x - 44, y + 1068);
@@ -737,8 +738,7 @@ export function visualizer(
     const { small, sctx } = getSmall();
     small.width = W / 6;
     small.height = H / 6;
-    sctx.filter = 'blur(14px) brightness(0.45)';
-    cover(sctx, art, -20, -20, small.width + 40, small.height + 40);
+    filtered(sctx, 'blur(14px) brightness(0.45)', () => cover(sctx, art, -20, -20, small.width + 40, small.height + 40));
     ctx.drawImage(small, 0, 0, W, H);
   }
   const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 900);

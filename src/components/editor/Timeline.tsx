@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Eye,
   Film,
   GripVertical,
   Magnet,
@@ -33,8 +32,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { outLength } from '../../engine/editorHelpers';
 import { playback } from '../../engine/playback';
+import { toFrame, toMs } from '../../engine/timeSnap';
 import {
   activeSegments,
   collectSnapTargets,
@@ -52,6 +53,7 @@ import {
 } from '../../engine/timeline';
 import { clamp, fine, readStorage, writeStorage } from '../../lib/format';
 import { cloneEdit, useEditorStore } from '../../store/useEditorStore';
+import { gsap, still } from '../../lib/motion';
 import { useUiStore } from '../../store/useUiStore';
 import type { EditState } from '../../types/project';
 import { ButtonGroup } from '../ui/ButtonGroup';
@@ -78,6 +80,7 @@ interface TextDragState {
   startX: number;
   origFrom: number;
   origTo: number;
+  toEnd: boolean;
   before: EditState;
   moved: boolean;
 }
@@ -121,6 +124,8 @@ export function Timeline() {
   const zoomRef = useRef(1);
   const lastScrollRef = useRef<number | null>(null);
   const pendingZoomRef = useRef<{ anchorTime: number; anchorOffset: number } | null>(null);
+  const zoomGoal = useRef(1);
+  const zoomTween = useRef<gsap.core.Tween | null>(null);
 
   const [panning, setPanning] = useState(false);
   const [tool, setTool] = useState<TimelineTool>('select');
@@ -241,6 +246,62 @@ export function Timeline() {
     redrawWaveNow();
   }, [zoom, duration, redrawWaveNow]);
 
+  const stopZoom = useCallback(() => {
+    zoomTween.current?.kill();
+    zoomTween.current = null;
+  }, []);
+
+  /** Smooth gliding zoom keeping the cursor or playhead anchored in place. */
+  const zoomTo = useCallback(
+    (how: (from: number) => number, anchorClientX?: number) => {
+      const goal = clamp(
+        Math.round(how(zoomTween.current ? zoomGoal.current : zoomRef.current) * 100) / 100,
+        MIN_ZOOM,
+        MAX_ZOOM,
+      );
+      stopZoom();
+      zoomGoal.current = goal;
+      const sc = lanesScrollRef.current;
+      const lanes = lanesRef.current;
+      if (still() || !sc || !lanes) {
+        applyZoom(goal, anchorClientX);
+        return;
+      }
+      const at =
+        anchorClientX !== undefined
+          ? anchorClientX - sc.getBoundingClientRect().left
+          : (useEditorStore.getState().currentTime / Math.max(0.001, duration)) * lanes.scrollWidth - sc.scrollLeft;
+      const offset = clamp(at, 0, sc.clientWidth);
+      const frac = (sc.scrollLeft + offset) / Math.max(1, lanes.scrollWidth);
+      const now = { log: Math.log(zoomRef.current) };
+      zoomTween.current = gsap.to(now, {
+        log: Math.log(goal),
+        duration: 0.28,
+        ease: 'power3.out',
+        onUpdate: () => {
+          const next = Math.exp(now.log);
+          zoomRef.current = next;
+          flushSync(() => setZoom(next));
+          const left = clamp(
+            frac * sc.clientWidth * next - offset,
+            0,
+            Math.max(0, lanes.clientWidth - sc.clientWidth),
+          );
+          sc.scrollLeft = left;
+          if (rulerScrollRef.current) rulerScrollRef.current.scrollLeft = left;
+          lastScrollRef.current = left;
+          redrawWaveNow();
+        },
+        onComplete: () => {
+          zoomTween.current = null;
+          setZoom(goal);
+        },
+      });
+    },
+    [applyZoom, duration, redrawWaveNow, stopZoom],
+  );
+  useEffect(() => stopZoom, [stopZoom]);
+
   // Page-scroll auto-follow: flip cleanly to the next/previous full page when the playhead exits.
   useEffect(() => {
     if (!playing || zoom <= 1 || clipDragRef.current || textDragRef.current || panRef.current) return;
@@ -284,7 +345,7 @@ export function Timeline() {
       if (e.ctrlKey || e.metaKey || e.altKey) {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.22 : 1 / 1.22;
-        applyZoom(zoomRef.current * factor, e.clientX);
+        zoomTo((z) => z * factor, e.clientX);
         return;
       }
       if (e.shiftKey && Math.abs(e.deltaY) > 0) {
@@ -303,7 +364,7 @@ export function Timeline() {
     };
     scroller.addEventListener('wheel', onWheel, { passive: false });
     return () => scroller.removeEventListener('wheel', onWheel);
-  }, [applyZoom, media?.id]);
+  }, [zoomTo, media?.id]);
 
   // Keyboard shortcuts specific to Timeline tools/zoom.
   useEffect(() => {
@@ -316,22 +377,22 @@ export function Timeline() {
 
       if (mod && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
-        applyZoom(zoomRef.current * 1.25);
+        zoomTo((z) => z * 1.25);
         return;
       }
       if (mod && (e.key === '-' || e.key === '_')) {
         e.preventDefault();
-        applyZoom(zoomRef.current / 1.25);
+        zoomTo((z) => z / 1.25);
         return;
       }
       if (mod && e.key === '0') {
         e.preventDefault();
-        applyZoom(1);
+        zoomTo(() => 1);
         return;
       }
       if (e.shiftKey && !mod && e.code === 'KeyZ') {
         e.preventDefault();
-        applyZoom(1);
+        zoomTo(() => 1);
         return;
       }
       if (!mod && !e.altKey && !e.shiftKey && e.code === 'KeyA') {
@@ -366,7 +427,7 @@ export function Timeline() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [applyZoom, tool]);
+  }, [zoomTo, tool, clipSelected, selectedSegIdx]);
 
   const startVerticalResize = (
     e: React.PointerEvent,
@@ -432,7 +493,11 @@ export function Timeline() {
     });
     ro.observe(scroller);
     if (body) ro.observe(body);
-    return () => ro.disconnect();
+    window.addEventListener('themechange', scheduleWaveRedraw);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('themechange', scheduleWaveRedraw);
+    };
   }, [scheduleWaveRedraw, syncScrollbarGutter, media?.id]);
 
   useLayoutEffect(() => {
@@ -481,6 +546,8 @@ export function Timeline() {
     const innerW = Math.max(1, r.width - TRACK_PAD * 2);
     return clamp(((clientX - innerLeft) / innerW) * duration, 0, duration);
   };
+
+  const fps = edit.fps || 60;
 
   const getSnapTargets = (opts?: {
     excludeTextIdx?: number;
@@ -610,7 +677,7 @@ export function Timeline() {
     if (mode === 'head') {
       const bypass = e.altKey || !prefs.snapGuides;
       const snapped = bypass
-        ? { time: rawT, target: null }
+        ? { time: toFrame(rawT, fps), target: null }
         : snapTime(rawT, getSnapTargets({ includePlayhead: false }), snapThresholdSec());
       playback.seek(snapped.time);
       setSnapGuide(snapped.target ? { time: snapped.target.time, kind: snapped.target.kind } : null);
@@ -618,7 +685,7 @@ export function Timeline() {
     } else if (mode === 'start' || mode === 'end') {
       const bypass = e.altKey || !prefs.snapGuides;
       const snapped = bypass
-        ? { time: rawT, target: null }
+        ? { time: toFrame(rawT, fps), target: null }
         : snapTime(rawT, getSnapTargets({ includeTrim: false }), snapThresholdSec());
       playback.setEdge(mode, snapped.time, true, false);
       setSnapGuide(snapped.target ? { time: snapped.target.time, kind: snapped.target.kind } : null);
@@ -676,15 +743,17 @@ export function Timeline() {
 
     if (drag.mode === 'head') {
       const snapped = snapTime(rawT, getSnapTargets({ includePlayhead: false }), thresh);
-      playback.seek(snapped.time);
+      const snappedT = snapped.target ? snapped.time : toFrame(rawT, fps);
+      playback.seek(snappedT);
       setSnapGuide(snapped.target ? { time: snapped.target.time, kind: snapped.target.kind } : null);
-      setHud({ time: snapped.time, label: formatTimecode(snapped.time) });
+      setHud({ time: snappedT, label: formatTimecode(snappedT) });
       return;
     }
 
     if (drag.mode === 'start' || drag.mode === 'end') {
       const snapped = snapTime(rawT, getSnapTargets({ includeTrim: false }), thresh);
-      playback.setEdge(drag.mode, snapped.time, true, false);
+      const snappedT = snapped.target ? snapped.time : toFrame(rawT, fps);
+      playback.setEdge(drag.mode, snappedT, true, false);
       const latest = useEditorStore.getState().edit!;
       const delta =
         drag.mode === 'start' ? latest.start - drag.origStart : latest.end - drag.origEnd;
@@ -804,6 +873,7 @@ export function Timeline() {
       startX: e.clientX,
       origFrom,
       origTo,
+      toEnd: item.to == null,
       before: cloneEdit(edit),
       moved: false,
     };
@@ -815,7 +885,8 @@ export function Timeline() {
     if (!drag) return;
     const dxSec = ((e.clientX - drag.startX) / innerTrackWidth()) * duration;
     const dRel = dxSec / edit.speed;
-    if (Math.abs(e.clientX - drag.startX) > 2) drag.moved = true;
+    if (!drag.moved && Math.abs(e.clientX - drag.startX) <= 2) return;
+    drag.moved = true;
 
     const maxRel = Math.max(0.2, (duration - edit.start) / edit.speed);
     const minLen = 0.2;
@@ -848,9 +919,13 @@ export function Timeline() {
       hitTarget = Math.abs(nextTo - res.time) < 0.005 ? res.target : null;
     }
 
-    const rFrom = Math.round(nextFrom * 100) / 100;
-    const rTo = Math.round(nextTo * 100) / 100;
-    useEditorStore.getState().updateText(drag.idx, { from: rFrom, to: rTo });
+    const rFrom = toMs(nextFrom);
+    const rTo = toMs(nextTo);
+    const atEnd = Math.abs(edit.start + rTo * edit.speed - edit.end) < 0.5 / fps;
+    useEditorStore.getState().updateText(drag.idx, {
+      from: rFrom,
+      to: atEnd || (drag.mode === 'from' && drag.toEnd) ? null : rTo,
+    });
 
     if (hitTarget) {
       setSnapGuide({
@@ -1493,18 +1568,33 @@ export function Timeline() {
               className={styles.iconBtn}
               aria-label="Zoom out timeline"
               disabled={busy || zoom <= MIN_ZOOM}
-              onClick={() => applyZoom(zoom / 1.25)}
+              onClick={() => zoomTo((z) => z / 1.25)}
             >
               <ZoomOut size={13} strokeWidth={2} aria-hidden="true" />
             </button>
           </Tooltip>
+          <input
+            type="range"
+            className={styles.zoomSlider}
+            aria-label="Timeline zoom"
+            min={0}
+            max={1}
+            step={0.005}
+            disabled={busy}
+            value={Math.log(zoom) / Math.log(MAX_ZOOM)}
+            onChange={(e) => {
+              stopZoom();
+              applyZoom(MAX_ZOOM ** Number(e.target.value));
+            }}
+            onPointerUp={(e) => e.currentTarget.blur()}
+          />
           <Tooltip label="Zoom to fit (Shift+Z or Ctrl+0)" side="top">
             <button
               type="button"
               className={styles.zoomPct}
               aria-label="Reset timeline zoom"
               disabled={busy || zoom === 1}
-              onClick={() => applyZoom(1)}
+              onClick={() => zoomTo(() => 1)}
             >
               {Math.round(zoom * 100)}%
             </button>
@@ -1515,7 +1605,7 @@ export function Timeline() {
               className={styles.iconBtn}
               aria-label="Zoom in timeline"
               disabled={busy || zoom >= MAX_ZOOM}
-              onClick={() => applyZoom(zoom * 1.25)}
+              onClick={() => zoomTo((z) => z * 1.25)}
             >
               <ZoomIn size={13} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -1571,7 +1661,7 @@ export function Timeline() {
         </ButtonGroup>
 
         <ButtonGroup>
-          <Tooltip label="Snapping (N) — hold Alt while dragging to bypass" side="top">
+          <Tooltip label="Snap to edges, texts and the playhead (N, hold Alt to skip)" side="top">
             <button
               type="button"
               className={`${styles.iconBtn} ${prefs.snapGuides ? 'on' : ''}`}
@@ -1583,19 +1673,21 @@ export function Timeline() {
               <Magnet size={13} strokeWidth={2} aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="Toggle safe-zone preview overlay" side="top">
-            <button
-              type="button"
-              className={`${styles.iconBtn} ${prefs.safeZone ? 'on' : ''}`}
-              aria-label="Safe zone overlay"
-              aria-pressed={prefs.safeZone}
-              disabled={busy}
-              onClick={() => setPref('safeZone', !prefs.safeZone)}
-            >
-              <Eye size={13} strokeWidth={2} aria-hidden="true" />
-            </button>
-          </Tooltip>
         </ButtonGroup>
+
+        <Tooltip label="Show what a phone app puts on top of your reel (not in the export)" side="top">
+          <button
+            type="button"
+            role="switch"
+            className={styles.switch}
+            aria-checked={prefs.safeZone}
+            disabled={busy}
+            onClick={() => setPref('safeZone', !prefs.safeZone)}
+          >
+            <span className={styles.switchTrack} aria-hidden="true" />
+            Safe area
+          </button>
+        </Tooltip>
       </div>
 
       <div ref={rulerRowRef} className={styles.rulerRow}>
@@ -1805,7 +1897,7 @@ export function Timeline() {
           <div
             ref={lanesRef}
             className={styles.lanesWrap}
-            style={{ width: zoom === 1 ? '100%' : `${zoom * 100}%` }}
+            style={{ width: zoom === 1 ? '100%' : `${(zoom * 100).toFixed(2)}%` }}
             onPointerDown={deselectOnEmpty}
           >
 
@@ -2027,7 +2119,7 @@ export function Timeline() {
                       const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
                       if (dir && !busy) {
                         e.preventDefault();
-                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / 30;
+                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / fps;
                         playback.setEdge('start', edit.start + dir * step, false, true);
                       }
                     }}
@@ -2050,7 +2142,7 @@ export function Timeline() {
                       const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
                       if (dir && !busy) {
                         e.preventDefault();
-                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / 30;
+                        const step = edit.snap && edit.bpm ? 60 / edit.bpm : e.shiftKey ? 0.5 : 1 / fps;
                         playback.setEdge('end', edit.end + dir * step, false, true);
                       }
                     }}

@@ -2,7 +2,7 @@
   z-index: 9999;
   max-width: 260px;
   padding: var(--s1) var(--s2);
-  background: var(--surface);
+  background: var(--popover);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -10,5 +10,5 @@
   line-height: 1.4;
   pointer-events: none;
   text-wrap: pretty;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-pop);
 }

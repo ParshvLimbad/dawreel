@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 9000;
-  background: #10130fcc;
+  background: rgba(0, 0, 0, 0.6);
 }
 
 .content {
@@ -11,7 +11,7 @@
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 9001;
-  background: var(--surface);
+  background: var(--popover);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: var(--r-dlg);
@@ -19,7 +19,7 @@
   max-width: calc(100vw - 24px);
   padding: var(--s4);
   outline: none;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65), 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-pop);
 }
 
 .title {

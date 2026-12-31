@@ -286,7 +286,7 @@ export interface SnapGuide {
   pos: number;
   start: number;
   end: number;
-  kind: 'center' | 'text' | 'gap' | 'element' | 'safe' | 'edge' | 'third';
+  kind: 'center' | 'text' | 'gap' | 'element' | 'safe' | 'edge';
 }
 
 export interface SnapGap {
@@ -302,4 +302,16 @@ export interface SnapResult {
   dy: number;
   guides: SnapGuide[];
   gaps: SnapGap[];
+}
+
+export interface FolderPlace {
+  name: string;
+  path: string;
+  drive?: boolean;
+}
+
+export interface FolderList {
+  path: string;
+  parent: string | null;
+  folders: FolderPlace[];
 }

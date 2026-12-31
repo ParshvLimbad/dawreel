@@ -12,6 +12,7 @@ import {
   type InputVideoTrack,
 } from 'mediabunny';
 import { FORMATS, LOOKS, MOVES } from './engine/draw';
+import { byHand, shade } from './engine/filter';
 import { LINE_FPS } from './engine/follow';
 import { shiftKey } from './engine/sound';
 import { newer } from './engine/update';
@@ -176,6 +177,36 @@ export async function run(api: SelftestApi): Promise<void> {
       check(`key ${key}`, got === key, { got, ms: Math.round(performance.now() - began) });
     }
 
+    // The stand-in for canvas filters has to look like the real thing.
+    if ('filter' in OffscreenCanvasRenderingContext2D.prototype) {
+      const make = () => new OffscreenCanvas(180, 320).getContext('2d', { willReadFrequently: true })!;
+      const [pic, a, b, c] = [make(), make(), make(), make()];
+      for (let i = 0; i < 60; i++) {
+        pic.fillStyle = `hsl(${i * 47} ${30 + (i % 5) * 15}% ${10 + (i % 9) * 10}%)`;
+        pic.fillRect((i % 6) * 30, Math.floor(i / 6) * 32, 30, 32);
+      }
+      const off: Record<string, number[]> = {};
+      for (const css of [
+        'contrast(1.08) saturate(0.85) sepia(0.22) brightness(1.03)',
+        'grayscale(1) contrast(1.2)',
+        'saturate(1.35) contrast(0.95) brightness(1.05) blur(1px)',
+        'saturate(2.4) contrast(1.25) hue-rotate(35deg)',
+        'brightness(0.9) contrast(1.5) blur(6px)',
+        'brightness(1.200) contrast(0.900) saturate(1.300) sepia(0.225) saturate(1.125)',
+        'hue-rotate(-13.0deg) saturate(1.060)',
+      ]) {
+        a.filter = css;
+        a.drawImage(pic.canvas, 0, 0);
+        a.filter = 'none';
+        b.drawImage(pic.canvas, 0, 0);
+        shade(b, css);
+        c.drawImage(pic.canvas, 0, 0);
+        byHand(c, css);
+        const [p, ...others] = [a, b, c].map((v) => v.getImageData(20, 20, 140, 280).data);
+        off[css] = others.map((q) => +((p.reduce((sum, v, i) => sum + Math.abs(v - q[i]), 0) / p.length) * (4 / 3)).toFixed(2));
+      }
+      check('filter stand-in matches', Math.max(...Object.values(off).flat()) < 3, off);
+    }
     check('no key in noise or silence', api.findKey(new Float32Array(48000 * 4), 48000) === '');
     check(
       'key follows the speed',
@@ -266,7 +297,7 @@ export async function run(api: SelftestApi): Promise<void> {
         let s = 0;
         let n = 0;
         for (let i = 0; i < 1080; i++) {
-          if (d[i * 4 + 1] > 190 && d[i * 4 + 2] < 110) {
+          if (d[i * 4 + 1] > 140 && d[i * 4 + 2] < 120) {
             s += i;
             n++;
           }
@@ -427,6 +458,7 @@ export async function run(api: SelftestApi): Promise<void> {
           },
         ],
       ),
+      ['Adjust and stacked beats', { moves: ['Zoom', 'Shake', 'Flash'], motion: 1, adjust: { brightness: 1.15, contrast: 1.1, saturation: 1.2, warmth: 0.5, fade: 0.2, vignette: 0.4 } }],
       ...LOOKS.slice(1).map((look): [string, Partial<EditState>] => [look, { look, glow: look === 'Leak' ? 1 : 0 }]),
     ];
 

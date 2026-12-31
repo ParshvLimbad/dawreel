@@ -16,10 +16,11 @@ export function Dialog({ open, onOpenChange, title, children, className }: Dialo
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={styles.overlay} />
+        <DialogPrimitive.Overlay data-motion="fade" className={styles.overlay} />
         <DialogPrimitive.Content
           ref={contentRef}
           tabIndex={-1}
+          data-motion="dialog"
           className={className ? `${styles.content} ${className}` : styles.content}
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {

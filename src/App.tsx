@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { CaptureView } from './components/capture/CaptureView';
 import { AlertDialog } from './components/dialogs/AlertDialog';
 import { ExportDialog } from './components/dialogs/ExportDialog';
+import { MessageDialog } from './components/dialogs/MessageDialog';
 import { PhoneShareDialog } from './components/dialogs/PhoneShareDialog';
 import { SettingsDialog } from './components/dialogs/SettingsDialog';
 import { EditorView } from './components/editor/EditorView';
@@ -25,7 +26,7 @@ import { TooltipProvider } from './components/ui/Tooltip';
 import { captureController } from './engine/captureController';
 import { playback } from './engine/playback';
 import { findUpdate } from './engine/update';
-import { ipc, ipcOn } from './lib/ipc';
+import { ipc, ipcOn, isMac } from './lib/ipc';
 import { useEditorStore } from './store/useEditorStore';
 import { useUiStore } from './store/useUiStore';
 
@@ -227,9 +228,11 @@ export function App() {
     window.__startCapture = captureController.openStream;
 
     const unPress = ipcOn('press', (key) => {
-      if (useEditorStore.getState().media) return;
+      const editor = useEditorStore.getState();
+      if (editor.media || editor.loading) return;
       if (key === 'record') void captureController.toggleRecord();
       else if (key === 'pause') void captureController.togglePause();
+      else if (key === 'undo') captureController.undoPart();
       else if (key === 'replay') void captureController.saveReplay();
     });
 
@@ -250,7 +253,7 @@ export function App() {
       useUiStore.getState().setVersion(ver);
       if (!prefs.hideFromCapture) await ipc('win-protect', false);
       if (!prefs.alwaysOnTop) await ipc('win-top', false);
-      void findUpdate(ver, false).then((v) => {
+      void findUpdate(ver, isMac()).then((v) => {
         if (v) useUiStore.getState().setUpdateVersion(v);
       });
       await ipc('start-capture');
@@ -273,6 +276,7 @@ export function App() {
         <SettingsDialog />
         <PhoneShareDialog />
         <AlertDialog />
+        <MessageDialog />
         {ctxMenu && (
           <TimelineMenu
             x={ctxMenu.x}

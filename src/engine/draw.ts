@@ -1,4 +1,5 @@
 // One drawing routine for both the preview and the export, so what you see is what you get.
+import { filtered } from './filter';
 import { beatPulseAt, kickAt } from './sound';
 import { lineAt } from './follow';
 import { activeSegments, sourceToOutTime, totalSourceLength } from './timeline';
@@ -187,10 +188,7 @@ function vignette(ctx: Ctx2D, strength: number) {
 
 function refilter(ctx: Ctx2D, sc: Scratch, filter: string) {
   sc.tctx.drawImage(ctx.canvas, 0, 0);
-  ctx.save();
-  ctx.filter = filter;
-  ctx.drawImage(sc.tmp, 0, 0);
-  ctx.restore();
+  filtered(ctx, filter, () => ctx.drawImage(sc.tmp, 0, 0));
 }
 
 function split(ctx: Ctx2D, sc: Scratch, px: number) {
@@ -211,9 +209,9 @@ function split(ctx: Ctx2D, sc: Scratch, px: number) {
 
 function glow(ctx: Ctx2D, sc: Scratch, amount: number) {
   if (amount <= 0) return;
-  sc.sctx.filter = 'brightness(0.9) contrast(1.5) blur(6px)';
-  sc.sctx.drawImage(ctx.canvas, 0, 0, sc.small.width, sc.small.height);
-  sc.sctx.filter = 'none';
+  filtered(sc.sctx, 'brightness(0.9) contrast(1.5) blur(6px)', () =>
+    sc.sctx.drawImage(ctx.canvas, 0, 0, sc.small.width, sc.small.height),
+  );
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   ctx.globalAlpha = amount;
@@ -869,7 +867,7 @@ export function measureTextBox(ctx: Ctx2D, item: TextLayer, w = W, h = H): Measu
   const d = textDefaults(item);
   const raw = String(item.text ?? '');
   const text = raw.trim() ? raw : ' ';
-  const fontSpec = `${d.weight} ${d.size}px "${d.font}", sans-serif`;
+  const fontSpec = `${d.weight} ${d.size}px "${d.font}", system-ui, sans-serif`;
   ctx.save();
   ctx.font = fontSpec;
   const maxPx = Math.max(d.size, w * d.maxW);
@@ -959,7 +957,7 @@ export function brandBox(
 ): RectBox | null {
   if (!name) return null;
   ctx.save();
-  ctx.font = `700 ${size}px "${font}", sans-serif`;
+  ctx.font = `700 ${size}px "${font}", system-ui, sans-serif`;
   const tw = ctx.measureText(name).width;
   ctx.restore();
   const bh = Math.round(size * 1.2);
@@ -1006,7 +1004,7 @@ export function drawText(ctx: Ctx2D, item: TextLayer, age = 9): void {
     ctx.globalAlpha *= Math.min(1, p * 1.25);
     if (p < 1) {
       const px = ((1 - easeOut) * 18).toFixed(1);
-      ctx.filter = `blur(${px}px)`;
+      ctx.filter = `blur(${px}px)`; // Safari's engine has no filter here: on a Mac the text only fades in
     }
   }
   if (d.rotate) {
@@ -1137,7 +1135,7 @@ function brand(
   shadow = true,
 ) {
   ctx.save();
-  ctx.font = `700 ${size}px "${font}", sans-serif`;
+  ctx.font = `700 ${size}px "${font}", system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   if (shadow) {
@@ -1454,9 +1452,9 @@ function fill(ctx: Ctx2D, src: CanvasImageSource, sw: number, sh: number, w: num
 }
 
 function whole(ctx: Ctx2D, sc: Scratch, src: CanvasImageSource, sw: number, sh: number, sx: number) {
-  sc.sctx.filter = 'blur(10px) brightness(0.55)';
-  fill(sc.sctx, src, sw, sh, sc.small.width, sc.small.height, 1.15, sx);
-  sc.sctx.filter = 'none';
+  filtered(sc.sctx, 'blur(10px) brightness(0.55)', () =>
+    fill(sc.sctx, src, sw, sh, sc.small.width, sc.small.height, 1.15, sx),
+  );
   ctx.drawImage(sc.small, 0, 0, W, H);
   const s = Math.min(W / sw, H / sh);
   ctx.imageSmoothingQuality = 'high';

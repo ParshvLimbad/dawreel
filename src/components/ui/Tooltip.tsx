@@ -1,5 +1,6 @@
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import type { ReactElement } from 'react';
+import { words } from '../../lib/ipc';
 import styles from './Tooltip.module.css';
 
 export function TooltipProvider({ children }: { children: ReactElement }) {
@@ -23,12 +24,13 @@ export function Tooltip({ label, children, side = 'bottom' }: TooltipProps) {
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
+          data-motion="pop"
           className={styles.content}
           side={side}
           sideOffset={6}
           collisionPadding={8}
         >
-          {label}
+          {words(label)}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

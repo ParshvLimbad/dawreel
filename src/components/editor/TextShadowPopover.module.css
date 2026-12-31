@@ -1,14 +1,14 @@
 .content {
   z-index: 9500;
   width: 248px;
-  background: var(--surface);
+  background: var(--popover);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-card);
   padding: var(--s3);
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-pop);
   outline: none;
 }
 

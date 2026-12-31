@@ -54,6 +54,7 @@ export function Select({
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
+          data-motion="pop"
           className={styles.content}
           position="popper"
           sideOffset={4}

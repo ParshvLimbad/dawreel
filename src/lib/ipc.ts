@@ -1,6 +1,8 @@
 import type { DawNative, DawNativeJob, Region } from '../types/daw';
 import type {
   DisplayInfo,
+  FolderList,
+  FolderPlace,
   MicInfo,
   OverlayLayoutState,
   RecordingOverlayState,
@@ -25,10 +27,14 @@ interface IpcCommands {
   'win-is-max': { args: []; result: boolean };
   'win-protect': { args: [boolean]; result: null };
   'win-top': { args: [boolean]; result: null };
+  'win-drag': { args: []; result: null };
   'win-close': { args: []; result: null };
   'app-version': { args: []; result: string };
   'default-export-dir': { args: []; result: string };
   'pick-folder': { args: [string?]; result: string | null };
+  'folder-places': { args: []; result: FolderPlace[] };
+  'folder-list': { args: [string]; result: FolderList };
+  'folder-new': { args: [string, string]; result: string };
   'set-export-dir': { args: [string | null]; result: null };
   'update-open': { args: []; result: null };
   'reel-create': {
@@ -75,6 +81,9 @@ type EventMap = {
   recording: RecordingOverlayState;
 };
 
+export const isMac = (): boolean => typeof window !== 'undefined' && Boolean(window.daw?.mac);
+/** Every text that names Windows things or keys goes through this. */
+export const words = (text: string): string => window.daw?.words(text) ?? text;
 export const isTauri = (): boolean => typeof window !== 'undefined' && Boolean(window.daw);
 
 const mockListeners = new Map<string, Array<(v: unknown) => void>>();
@@ -129,11 +138,15 @@ export async function ipc<K extends keyof IpcCommands>(
   // Browser-only dev mock so UI layout can be previewed without Rust.
   switch (name) {
     case 'app-version':
-      return '2.1.0-dev' as IpcCommands[K]['result'];
+      return '3.0.0-dev' as IpcCommands[K]['result'];
     case 'default-export-dir':
       return 'C:\\Users\\You\\Videos\\DawReel' as IpcCommands[K]['result'];
     case 'pick-folder':
       return null as IpcCommands[K]['result'];
+    case 'folder-places':
+      return [{ name: 'Videos', path: 'C:\\Users\\You\\Videos' }] as IpcCommands[K]['result'];
+    case 'folder-list':
+      return { path: String(args[0] ?? ''), parent: null, folders: [] } as unknown as IpcCommands[K]['result'];
     case 'displays':
       return [{ id: 0, label: '1: 1920×1080', current: true }] as IpcCommands[K]['result'];
     case 'microphones':

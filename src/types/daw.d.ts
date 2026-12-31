@@ -29,6 +29,10 @@ export interface Region {
 }
 
 export interface DawGlobal {
+  mac: boolean;
+  /** Says things the way the system it runs on does. */
+  words(text: string): string;
+  aac(samples: Float32Array, rate: number, bits: number): Promise<ArrayBuffer>;
   native: DawNative;
   call(name: string, ...args: unknown[]): Promise<unknown>;
   send(name: string, arg?: unknown): void;

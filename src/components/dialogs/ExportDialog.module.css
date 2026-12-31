@@ -41,7 +41,7 @@
   max-height: 360px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-card);
   padding: var(--s2);
   display: flex;
   align-items: center;
@@ -153,7 +153,7 @@
   padding: var(--s2) var(--s3);
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-card);
   font-size: var(--fs-xs);
   color: var(--text);
 }
@@ -173,8 +173,8 @@
   margin: 0;
   font-size: var(--fs-xs);
   color: var(--bad);
-  background: rgba(255, 75, 62, 0.12);
-  border: 1px solid rgba(255, 75, 62, 0.3);
+  background: color-mix(in srgb, var(--rec) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rec) 30%, transparent);
   border-radius: var(--r-md);
   padding: var(--s2);
   overflow-wrap: anywhere;
@@ -184,7 +184,7 @@
 .progressBox {
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-card);
   padding: var(--s3);
   display: grid;
   gap: var(--s2);
@@ -221,10 +221,10 @@
 }
 
 .fill {
+  width: 2%;
   height: 100%;
   background: var(--key);
   border-radius: 999px;
-  transition: width 140ms ease-out;
 }
 
 .cancelBtn {
@@ -238,7 +238,7 @@
 .doneBox {
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-card);
   padding: var(--s3);
   display: grid;
   gap: var(--s2);

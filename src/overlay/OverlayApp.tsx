@@ -8,7 +8,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ipcOn, ipcSend } from '../lib/ipc';
+import { ipcOn, ipcSend, words } from '../lib/ipc';
 import type { OverlayLayoutState, RecordingOverlayState } from '../types/project';
 import styles from './OverlayApp.module.css';
 
@@ -73,11 +73,32 @@ export function OverlayApp() {
     requestAnimationFrame(reportHot);
   }, [layout, rec, reportHot]);
 
+  const [tip, setTip] = useState('');
+  const tipTimer = useRef(0);
+  const hideTip = () => {
+    window.clearTimeout(tipTimer.current);
+    setTip('');
+  };
+
   const startDrag = (mode: 'move' | 'size') => (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     ipcSend('overlay-drag', mode);
   };
   const endDrag = () => ipcSend('overlay-drag', null);
+
+  // Drawn here, on the side of the frame, because the system's own hover tips do not match the app.
+  const hint = (text: string) => ({
+    onPointerEnter: () => {
+      window.clearTimeout(tipTimer.current);
+      tipTimer.current = window.setTimeout(() => {
+        setTip(text);
+        // The frame lets the mouse through next to its buttons, so leaving can go unnoticed.
+        tipTimer.current = window.setTimeout(() => setTip(''), 4000);
+      }, 500);
+    },
+    onPointerLeave: hideTip,
+    onPointerDownCapture: hideTip,
+  });
 
   const rootClasses = [
     styles.root,
@@ -113,11 +134,16 @@ export function OverlayApp() {
         )}
       </div>
       <div className={styles.bar}>
+        {tip && (
+          <div className={styles.tip} data-motion="fade" role="tooltip">
+            {tip}
+          </div>
+        )}
         {(!rec.on || rec.paused) && (
           <div
             data-hot
             className={`${styles.btn} ${styles.move}`}
-            title="Drag to move frame"
+            {...hint('Drag to move frame')}
             onPointerDown={startDrag('move')}
             onPointerUp={endDrag}
             onLostPointerCapture={endDrag}
@@ -130,7 +156,7 @@ export function OverlayApp() {
           type="button"
           data-hot
           className={`${styles.btn} ${styles.recBtn}`}
-          title="Start or stop recording (Ctrl+Shift+F9)"
+          {...hint(words('Start or stop recording (Ctrl+Shift+F9)'))}
           onClick={() => ipcSend('overlay-press', 'record')}
         >
           {rec.on && !rec.paused ? (
@@ -145,7 +171,7 @@ export function OverlayApp() {
             type="button"
             data-hot
             className={styles.btn}
-            title="Pause or resume (Ctrl+Shift+F8)"
+            {...hint(words('Pause or resume (Ctrl+Shift+F8)'))}
             onClick={() => ipcSend('overlay-press', 'pause')}
           >
             {rec.paused ? (
@@ -161,7 +187,7 @@ export function OverlayApp() {
             type="button"
             data-hot
             className={styles.btn}
-            title="Discard the last paused part"
+            {...hint('Discard the last paused part')}
             onClick={() => ipcSend('overlay-press', 'undo')}
           >
             <RotateCcw size={12} strokeWidth={2.25} aria-hidden="true" />
@@ -172,7 +198,7 @@ export function OverlayApp() {
           <div
             data-hot
             className={`${styles.btn} ${styles.size}`}
-            title="Drag to resize frame"
+            {...hint('Drag to resize frame')}
             onPointerDown={startDrag('size')}
             onPointerUp={endDrag}
             onLostPointerCapture={endDrag}

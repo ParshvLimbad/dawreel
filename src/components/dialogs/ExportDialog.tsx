@@ -13,11 +13,14 @@ import {
 } from '../../engine/exportReel';
 import { playback } from '../../engine/playback';
 import { fine, readStorage, writeStorage } from '../../lib/format';
-import { ipc } from '../../lib/ipc';
+import { glide } from '../../lib/motion';
+import { ipc, isMac } from '../../lib/ipc';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
+import { FolderDialog } from './FolderDialog';
 import { Dialog } from '../ui/Dialog';
 import { Select } from '../ui/Select';
+import { Tooltip } from '../ui/Tooltip';
 import styles from './ExportDialog.module.css';
 
 const STORAGE_KEY = 'exportOptions';
@@ -77,9 +80,14 @@ export function ExportDialog() {
     });
   }, [open]);
 
+  const [browsing, setBrowsing] = useState(false);
   const effectiveDir = options.saveDir || defaultDir;
 
   const handleBrowseFolder = async () => {
+    if (!isMac()) {
+      setBrowsing(true);
+      return;
+    }
     const picked = await ipc('pick-folder', effectiveDir);
     if (picked) patchOption('saveDir', picked);
   };
@@ -239,9 +247,11 @@ export function ExportDialog() {
             <div className={styles.field}>
               <span>Save to</span>
               <div className={styles.dirRow}>
-                <span className={styles.dirPath} title={effectiveDir}>
-                  <bdi>{effectiveDir}</bdi>
-                </span>
+                <Tooltip label={effectiveDir}>
+                  <span className={styles.dirPath}>
+                    <bdi>{effectiveDir}</bdi>
+                  </span>
+                </Tooltip>
                 <button
                   type="button"
                   className={styles.dirBtn}
@@ -252,16 +262,17 @@ export function ExportDialog() {
                   Browse
                 </button>
                 {options.saveDir && (
-                  <button
-                    type="button"
-                    className={styles.dirReset}
-                    aria-label="Reset to default folder"
-                    title="Reset to default folder"
-                    disabled={isExporting}
-                    onClick={() => patchOption('saveDir', '')}
-                  >
-                    <RotateCcw size={12} strokeWidth={2.25} aria-hidden="true" />
-                  </button>
+                  <Tooltip label="Reset to default folder">
+                    <button
+                      type="button"
+                      className={styles.dirReset}
+                      aria-label="Reset to default folder"
+                      disabled={isExporting}
+                      onClick={() => patchOption('saveDir', '')}
+                    >
+                      <RotateCcw size={12} strokeWidth={2.25} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             </div>
@@ -290,16 +301,13 @@ export function ExportDialog() {
 
           <div className={styles.actionArea}>
             {isExporting ? (
-              <div className={styles.progressBox} role="status" aria-live="polite">
+              <div className={styles.progressBox} data-motion="grow" role="status" aria-live="polite">
                 <div className={styles.progressTop}>
                   <span className={styles.bigPct}>{exportPct}%</span>
                   <span className={styles.etaText}>{formatEta(exportEtaSec)}</span>
                 </div>
                 <div className={styles.track}>
-                  <div
-                    className={styles.fill}
-                    style={{ width: `${Math.max(2, exportPct)}%` }}
-                  />
+                  <div ref={(el) => glide(el, { width: `${Math.max(2, exportPct)}%` })} className={styles.fill} />
                 </div>
                 <button
                   type="button"
@@ -310,7 +318,7 @@ export function ExportDialog() {
                 </button>
               </div>
             ) : exportResult ? (
-              <div className={styles.doneBox} role="status">
+              <div className={styles.doneBox} data-motion="grow" role="status">
                 <div className={styles.doneHead}>
                   <CheckCircle2 size={18} strokeWidth={2.25} className={styles.doneIcon} aria-hidden="true" />
                   <span>Reel saved</span>
@@ -351,7 +359,7 @@ export function ExportDialog() {
                   <Upload size={16} strokeWidth={2.25} aria-hidden="true" />
                   {exportError ? 'Try again' : 'Export reel'}
                 </button>
-                <p className={`hint ${styles.destHint}`} title={effectiveDir}>
+                <p className={`hint ${styles.destHint}`}>
                   Saves locally as MP4
                 </p>
               </>
@@ -359,6 +367,16 @@ export function ExportDialog() {
           </div>
         </div>
       </div>
+      {browsing && (
+        <FolderDialog
+          from={effectiveDir}
+          onClose={() => setBrowsing(false)}
+          onPick={(path) => {
+            patchOption('saveDir', path);
+            setBrowsing(false);
+          }}
+        />
+      )}
     </Dialog>
   );
 }

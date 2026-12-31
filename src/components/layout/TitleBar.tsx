@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowUpCircle, Image, Settings, Upload } from 'lucide-react'
 import { useEffect, useState } from 'react';
 import { captureController } from '../../engine/captureController';
 import { playback } from '../../engine/playback';
-import { ipc } from '../../lib/ipc';
+import { ipc, isMac } from '../../lib/ipc';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
 import { Tooltip } from '../ui/Tooltip';
@@ -51,6 +51,12 @@ export function TitleBar() {
   return (
     <header
       className={`${styles.header} ${view === 'editor' ? styles.headerEditor : ''}`}
+      onMouseDown={(e) => {
+        // The Mac web view does not know draggable title bars.
+        if (!isMac() || e.button !== 0 || e.detail > 1) return;
+        if ((e.target as HTMLElement).closest('button, [role="combobox"], input, select')) return;
+        void ipc('win-drag');
+      }}
       onDoubleClick={(e) => {
         if (view !== 'editor') return;
         const target = e.target as HTMLElement;

@@ -21,7 +21,6 @@ const PRIORITY: Record<SnapKind, number> = {
   element: 2,
   safe: 3,
   edge: 4,
-  third: 5,
 };
 
 export interface SafeZone {
@@ -29,6 +28,15 @@ export interface SafeZone {
   right: number;
   top: number;
   bottom: number;
+}
+
+/** The box around a text that is turned, so its corners line up instead of where they would be unturned. */
+export function turnedBox(b: RectBox, degrees = 0): RectBox {
+  if (!degrees) return b;
+  const a = (degrees * Math.PI) / 180;
+  const w = Math.abs(b.w * Math.cos(a)) + Math.abs(b.h * Math.sin(a));
+  const h = Math.abs(b.w * Math.sin(a)) + Math.abs(b.h * Math.cos(a));
+  return { cx: b.cx, cy: b.cy, w, h, left: b.cx - w / 2, right: b.cx + w / 2, top: b.cy - h / 2, bottom: b.cy + h / 2 };
 }
 
 export function safeZoneRect(w: number, h: number): SafeZone {
@@ -79,15 +87,11 @@ export function computeSnap({
     { delta: canvasW / 2 - box.cx, pos: canvasW / 2, start: 0, end: canvasH, kind: 'center' },
     { delta: 0 - box.left, pos: 0, start: 0, end: canvasH, kind: 'edge' },
     { delta: canvasW - box.right, pos: canvasW, start: 0, end: canvasH, kind: 'edge' },
-    { delta: canvasW / 3 - box.cx, pos: canvasW / 3, start: 0, end: canvasH, kind: 'third' },
-    { delta: (canvasW * 2) / 3 - box.cx, pos: (canvasW * 2) / 3, start: 0, end: canvasH, kind: 'third' },
   ];
   const yCands: SnapCandidate[] = [
     { delta: canvasH / 2 - box.cy, pos: canvasH / 2, start: 0, end: canvasW, kind: 'center' },
     { delta: 0 - box.top, pos: 0, start: 0, end: canvasW, kind: 'edge' },
     { delta: canvasH - box.bottom, pos: canvasH, start: 0, end: canvasW, kind: 'edge' },
-    { delta: canvasH / 3 - box.cy, pos: canvasH / 3, start: 0, end: canvasW, kind: 'third' },
-    { delta: (canvasH * 2) / 3 - box.cy, pos: (canvasH * 2) / 3, start: 0, end: canvasW, kind: 'third' },
   ];
 
   if (safeZone) {

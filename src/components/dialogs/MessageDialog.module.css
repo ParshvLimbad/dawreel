@@ -1,0 +1,29 @@
+.text {
+  margin: 0 0 var(--s4);
+  color: var(--dim);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.buttons button {
+  min-width: 88px;
+}
+
+.ok {
+  background: var(--key);
+  color: var(--on-key);
+  font-weight: 700;
+}
+
+.danger {
+  background: var(--rec);
+  color: var(--on-rec);
+  font-weight: 700;
+}

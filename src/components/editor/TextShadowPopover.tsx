@@ -2,6 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Eclipse, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import type { TextLayer } from '../../types/project';
+import { ColorField } from '../ui/ColorField';
 import styles from './TextShadowPopover.module.css';
 
 interface TextShadowPopoverProps {
@@ -38,7 +39,7 @@ export function TextShadowPopover({
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
+        <Popover.Content data-motion="pop"
           className={styles.content}
           side="bottom"
           align="start"
@@ -72,13 +73,12 @@ export function TextShadowPopover({
               />
               Enable shadow
             </label>
-            <input
-              type="color"
-              aria-label="Shadow color"
+            <ColorField
+              label="Shadow color"
               value={color}
               disabled={!enabled}
-              onFocus={onStartEdit}
-              onChange={(e) => onUpdate({ shadowColor: e.target.value })}
+              onStart={onStartEdit}
+              onChange={(hex) => onUpdate({ shadowColor: hex })}
             />
           </div>
 

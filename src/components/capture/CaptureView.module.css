@@ -109,7 +109,8 @@
   margin-top: var(--s2);
   padding: var(--s2) var(--s3);
   background: var(--surface);
-  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
 }
 .capOptsFull {
   grid-template-columns: 1fr;

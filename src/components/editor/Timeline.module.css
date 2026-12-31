@@ -45,7 +45,7 @@
   right: 0;
   top: 2px;
   height: 2px;
-  background: rgba(212, 249, 78, 0.7);
+  background: color-mix(in srgb, var(--key) 70%, transparent);
 }
 
 .toolbar {
@@ -73,7 +73,7 @@
   position: relative;
 }
 .playMain:hover:not(:disabled) {
-  filter: brightness(90%);
+  filter: var(--hover-key);
 }
 
 .timeWrap {
@@ -630,7 +630,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(16, 19, 15, 0.8);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
   pointer-events: none;
   z-index: 2;
 }
@@ -781,7 +781,7 @@
   pointer-events: none;
 }
 .handle:hover {
-  filter: brightness(92%);
+  filter: var(--hover-key);
 }
 .handle:active {
   filter: brightness(78%);
@@ -811,6 +811,8 @@
 .textLane {
   position: relative;
   height: 100%;
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+  border-radius: 0;
 }
 
 .textBar {
@@ -961,7 +963,11 @@
 
 /* Zoom controls */
 .zoomGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   flex: none;
+  min-width: 0;
 }
 
 .zoomPct {
@@ -1095,4 +1101,72 @@
 }
 .playheadCap:hover {
   filter: brightness(90%);
+}
+
+/* Shows what a dragged edge has just lined up with */
+.snapLine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--warn);
+  z-index: 6;
+}
+
+.beat {
+  position: absolute;
+  top: 44%;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+  pointer-events: none;
+}
+
+.zoomSlider {
+  flex: 0 1 90px;
+  width: 90px;
+  min-width: 44px;
+  margin: 0 4px;
+}
+
+.switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.switchTrack {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--fill-neutral);
+  border: 1px solid var(--line);
+  transition: background 0.12s;
+}
+.switchTrack::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--text);
+  transition: transform 0.12s;
+}
+.switch[aria-checked='true'] .switchTrack {
+  background: var(--key);
+  border-color: var(--key);
+}
+.switch[aria-checked='true'] .switchTrack::after {
+  background: var(--on-key);
+  transform: translateX(13px);
 }

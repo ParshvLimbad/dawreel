@@ -10,10 +10,14 @@ import { useEffect, useState } from 'react';
 import { playback } from '../../engine/playback';
 import { checkUpdate } from '../../engine/update';
 import { ensureFontLoaded } from '../../lib/googleFonts';
-import { ipc } from '../../lib/ipc';
+import type { AppPrefs } from '../../lib/settings';
+import { ipc, isMac, words } from '../../lib/ipc';
 import { useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
 import { FontPicker } from '../editor/FontPicker';
+import { applyAnimations } from '../../lib/motion';
+import { applyTheme } from '../../lib/theme';
+import { ChipGroup } from '../ui/ChipGroup';
 import { Dialog } from '../ui/Dialog';
 import { Tabs } from '../ui/Tabs';
 import { Tooltip } from '../ui/Tooltip';
@@ -49,7 +53,7 @@ export function SettingsDialog() {
   const handleCheckUpdates = async () => {
     if (updateState === 'checking') return;
     setUpdateState('checking');
-    const res = await checkUpdate(version, false);
+    const res = await checkUpdate(version, isMac());
     if (res.status === 'available') {
       setUpdateVersion(res.version);
       setUpdateState('available');
@@ -72,6 +76,32 @@ export function SettingsDialog() {
             label: 'Window',
             content: (
               <>
+                <div className={styles.field}>
+                  <span>Theme</span>
+                  <ChipGroup<AppPrefs['theme']>
+                    items={[
+                      { value: 'dark', label: 'Dark' },
+                      { value: 'light', label: 'Light' },
+                      { value: 'system', label: 'System' },
+                    ]}
+                    value={prefs.theme}
+                    onChange={(theme) => {
+                      setPref('theme', theme);
+                      applyTheme(theme);
+                    }}
+                  />
+                </div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={prefs.animations}
+                    onChange={(e) => {
+                      setPref('animations', e.target.checked);
+                      applyAnimations(e.target.checked);
+                    }}
+                  />
+                  Smooth animations
+                </label>
                 <Tooltip label="Exclude the main window from screenshots and screen recordings">
                   <label className="check">
                     <input
@@ -199,15 +229,15 @@ export function SettingsDialog() {
               <dl className={styles.keysList}>
                 <div>
                   <dt>Record or stop</dt>
-                  <dd>Ctrl+Shift+F9</dd>
+                  <dd>{words('Ctrl+Shift+F9')}</dd>
                 </div>
                 <div>
                   <dt>Pause or resume</dt>
-                  <dd>Ctrl+Shift+F8</dd>
+                  <dd>{words('Ctrl+Shift+F8')}</dd>
                 </div>
                 <div>
                   <dt>Save last 30 s</dt>
-                  <dd>Ctrl+Shift+F10</dd>
+                  <dd>{words('Ctrl+Shift+F10')}</dd>
                 </div>
                 <div>
                   <dt>Play or pause</dt>
@@ -215,11 +245,11 @@ export function SettingsDialog() {
                 </div>
                 <div>
                   <dt>Undo / Redo</dt>
-                  <dd>Ctrl+Z / Ctrl+Y</dd>
+                  <dd>{words('Ctrl+Z / Ctrl+Y')}</dd>
                 </div>
                 <div>
                   <dt>Duplicate text</dt>
-                  <dd>Ctrl+D</dd>
+                  <dd>{words('Ctrl+D')}</dd>
                 </div>
                 <div>
                   <dt>Trim in / out</dt>
@@ -308,9 +338,9 @@ export function SettingsDialog() {
                 <div className={styles.aboutMetaRow}>
                   <span>MIT License</span>
                   <span className={styles.dot} aria-hidden="true">·</span>
-                  <span>100% local</span>
+                  <span>Nothing is uploaded</span>
                   <span className={styles.dot} aria-hidden="true">·</span>
-                  <span>Windows</span>
+                  <span>{isMac() ? 'Mac' : 'Windows'}</span>
                 </div>
               </>
             ),

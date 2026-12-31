@@ -1,6 +1,8 @@
 import { readStorage, writeStorage } from './format';
 
 export interface AppPrefs {
+  theme: 'dark' | 'light' | 'system';
+  animations: boolean;
   hideFromCapture: boolean;
   alwaysOnTop: boolean;
   brand: string;
@@ -21,7 +23,10 @@ export interface AppPrefs {
 }
 
 export function loadPrefs(): AppPrefs {
+  const theme = readStorage('theme', 'dark');
   return {
+    theme: theme === 'light' || theme === 'system' ? theme : 'dark',
+    animations: readStorage('animations', '1') !== '0',
     hideFromCapture: readStorage('hideFromCapture', '1') !== '0',
     alwaysOnTop: readStorage('alwaysOnTop', '1') !== '0',
     brand: readStorage('brand', ''),
@@ -30,7 +35,7 @@ export function loadPrefs(): AppPrefs {
     artist: readStorage('artist', ''),
     mic: readStorage('mic', ''),
     full: readStorage('full', '0') === '1',
-    replayOn: readStorage('replayOn', '0') === '1',
+    replayOn: readStorage('replayOn', readStorage('replay', '0')) === '1' /* 'replay' until 2.1 */,
     showFrame: readStorage('showFrame', '1') !== '0',
     follow: readStorage('follow', '0') === '1',
     countdown: Number(readStorage('countdown', '0')) || 0,

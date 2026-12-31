@@ -11,7 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { brandBox, measureTextBox, STYLES, textDefaults } from '../../engine/draw';
 import { playback } from '../../engine/playback';
-import { computeSnap, safeZoneRect } from '../../engine/snap';
+import { computeSnap, safeZoneRect, turnedBox } from '../../engine/snap';
 import { clamp } from '../../lib/format';
 import { cloneEdit, useEditorStore } from '../../store/useEditorStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -24,6 +24,8 @@ import type {
   TextLayer,
 } from '../../types/project';
 import { Tooltip } from '../ui/Tooltip';
+import { SafeArea } from './SafeArea';
+import { ColorField } from '../ui/ColorField';
 import styles from './CanvasStage.module.css';
 
 interface ViewMetrics {
@@ -67,7 +69,6 @@ export function CanvasStage() {
   const editingTextIdx = useEditorStore((s) => s.editingTextIdx);
   const busy = useEditorStore((s) => s.busy);
   const currentTime = useEditorStore((s) => s.currentTime);
-  const snapOn = useUiStore((s) => s.prefs.snapGuides);
   const safeZone = useUiStore((s) => s.prefs.safeZone);
 
   const [hoverIdx, setHoverIdx] = useState(-1);
@@ -272,20 +273,24 @@ export function CanvasStage() {
 
     const item = drag.draft;
     if (drag.mode === 'move') {
-      item.x = drag.origX + dxPx / r.cw;
-      item.y = drag.origY + dyPx / r.ch;
-      const m = measureTextBox(ctx, item, r.cw, r.ch);
+      item.x = clamp(drag.origX + dxPx / r.cw, 0.02, 0.98);
+      item.y = clamp(drag.origY + dyPx / r.ch, 0.02, 0.98);
+      const box = measureTextBox(ctx, item, r.cw, r.ch);
+      const m = turnedBox(box, box.d.rotate);
       const others: RectBox[] = [];
       for (const { item: o, i } of getVisibleTexts(st.edit, st.currentTime)) {
-        if (i !== drag.idx) others.push(measureTextBox(ctx, o, r.cw, r.ch));
+        if (i !== drag.idx) {
+          const b = measureTextBox(ctx, o, r.cw, r.ch);
+          others.push(turnedBox(b, b.d.rotate));
+        }
       }
       const snap = computeSnap({
         box: m,
         canvasW: r.cw,
         canvasH: r.ch,
         others,
-        thresholdPx: 12 / r.scale,
-        safeZone: safeZoneRect(r.cw, r.ch),
+        thresholdPx: 8 / r.scale,
+        safeZone: useUiStore.getState().prefs.safeZone ? safeZoneRect(r.cw, r.ch) : null,
         brandRect: brandBox(
           ctx,
           st.edit.brand,
@@ -297,8 +302,8 @@ export function CanvasStage() {
         ),
         bypass: !useUiStore.getState().prefs.snapGuides || e.altKey,
       });
-      item.x = clamp(item.x + snap.dx / r.cw, 0.02, 0.98);
-      item.y = clamp(item.y + snap.dy / r.ch, 0.02, 0.98);
+      item.x = clamp(item.x + snap.dx / r.cw, 0, 1);
+      item.y = clamp(item.y + snap.dy / r.ch, 0, 1);
       setGuides(snap.guides);
       setGaps(snap.gaps);
     } else if (drag.mode === 'size') {
@@ -407,8 +412,6 @@ export function CanvasStage() {
       return rel >= selItem!.from - 1e-3 && (selItem!.to == null || rel < selItem!.to);
     })();
 
-  const safeRect = r && safeZone ? safeZoneRect(r.cw, r.ch) : null;
-
   const renderBox = (b: ReturnType<typeof measureTextBox>, isSelected: boolean) => {
     if (!r) return null;
     const tl = toScreen(b.left, b.top, r);
@@ -425,7 +428,7 @@ export function CanvasStage() {
           width={w}
           height={h}
           fill="none"
-          stroke={isSelected ? '#d4f94e' : 'rgba(212,249,78,0.55)'}
+          stroke={isSelected ? '#8cff00' : 'rgba(140,255,0,0.55)'}
           strokeWidth={isSelected ? 1.5 : 1}
           strokeDasharray={isSelected ? undefined : '4 3'}
           rx={3}
@@ -446,8 +449,8 @@ export function CanvasStage() {
                 cx={cx}
                 cy={cy}
                 r={5.5}
-                fill="#d4f94e"
-                stroke="#14180a"
+                fill="#8cff00"
+                stroke="#000000"
                 strokeWidth={1.5}
                 style={{ cursor }}
                 onPointerDown={(e) => startDrag(e, 'size', selectedTextIdx)}
@@ -467,8 +470,8 @@ export function CanvasStage() {
                 width={6}
                 height={20}
                 rx={3}
-                fill="#d4f94e"
-                stroke="#14180a"
+                fill="#8cff00"
+                stroke="#000000"
                 strokeWidth={1}
                 style={{ cursor: 'ew-resize' }}
                 onPointerDown={(e) => startDrag(e, mode, selectedTextIdx)}
@@ -601,18 +604,7 @@ export function CanvasStage() {
       />
 
       <svg className={styles.overlay} aria-hidden="true">
-        {safeRect && r && (
-          <rect
-            x={toScreen(safeRect.left, safeRect.top, r).x}
-            y={toScreen(safeRect.left, safeRect.top, r).y}
-            width={(safeRect.right - safeRect.left) * r.scale}
-            height={(safeRect.bottom - safeRect.top) * r.scale}
-            fill="none"
-            stroke="rgba(91, 224, 168, 0.5)"
-            strokeWidth={1}
-            strokeDasharray="6 4"
-          />
-        )}
+        {safeZone && r && <SafeArea x={r.left} y={r.top} scale={r.scale} w={r.cw} h={r.ch} />}
 
         {hoverBox && renderBox(hoverBox, false)}
         {selBox && isSelectedVisible && editingTextIdx < 0 && renderBox(selBox, true)}
@@ -620,9 +612,9 @@ export function CanvasStage() {
         {r &&
           guides.map((g, i) => {
             const color =
-              g.kind === 'center' ? '#d4f94e' : g.kind === 'safe' || g.kind === 'third' ? '#5be0a8' : '#8c98ff';
+              g.kind === 'center' ? '#8cff00' : g.kind === 'safe' ? '#8cff00' : '#4c8dff';
             const strokeW = g.kind === 'center' ? 1.5 : 1;
-            const dash = g.kind === 'safe' || g.kind === 'third' ? '5 4' : undefined;
+            const dash = g.kind === 'safe' ? '5 4' : undefined;
             if (g.axis === 'x') {
               const p1 = toScreen(g.pos, g.start, r);
               const p2 = toScreen(g.pos, g.end, r);
@@ -661,15 +653,15 @@ export function CanvasStage() {
             const my = (p1.y + p2.y) / 2;
             return (
               <g key={i}>
-                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#8c98ff" strokeWidth={1.5} />
-                <rect x={mx - 18} y={my - 9} width={36} height={18} rx={4} fill="#171b15" stroke="#8c98ff" strokeWidth={1} />
+                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#4c8dff" strokeWidth={1.5} />
+                <rect x={mx - 18} y={my - 9} width={36} height={18} rx={4} fill="#121212" stroke="#4c8dff" strokeWidth={1} />
                 <text
                   x={mx}
                   y={my + 4}
                   textAnchor="middle"
-                  fill="#edf0e6"
+                  fill="#ffffff"
                   fontSize="10"
-                  fontFamily="DM Sans, sans-serif"
+                  fontFamily="Geist UI, sans-serif"
                   fontWeight="700"
                 >
                   {gp.px}px
@@ -757,13 +749,13 @@ export function CanvasStage() {
             </button>
           </Tooltip>
           <Tooltip label="Text color">
-            <input
-              type="color"
+            <ColorField
               className={styles.tbColor}
-              aria-label="Text color"
+              label="Text color"
+              onStart={() => useEditorStore.getState().pushHistory()}
               value={selItem.color || '#ffffff'}
-              onChange={(e) => {
-                useEditorStore.getState().updateText(selectedTextIdx, { color: e.target.value }, true);
+              onChange={(hex) => {
+                useEditorStore.getState().updateText(selectedTextIdx, { color: hex });
                 playback.scheduleSave();
               }}
             />
@@ -853,9 +845,6 @@ export function CanvasStage() {
           })}
         </div>
       )}
-
-      {/* Keep snapOn referenced so toggling re-renders cleanly */}
-      <span hidden>{String(snapOn)}</span>
     </div>
   );
 }

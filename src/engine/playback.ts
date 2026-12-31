@@ -12,6 +12,8 @@ import {
   outLength,
 } from './editorHelpers';
 import { renderReel, type ExportOptions } from './exportReel';
+import { token } from '../lib/theme';
+import { nearestBeat, toFrame } from './timeSnap';
 import { sanitizeLine, trackPlayhead } from './follow';
 import { findKey, loudest, soundChain, type SoundChain } from './sound';
 import { activeSegments, nextSegmentJump } from './timeline';
@@ -322,6 +324,11 @@ class PlaybackController {
       }
 
       const edit: EditState = { ...freshEdit(project.duration), ...(project.edit as Partial<EditState> | undefined) };
+      // Reels edited before 3.0 have no handle font saved: they were drawn like this.
+      if (project.edit && 'brand' in project.edit && !('brandFont' in project.edit)) {
+        edit.brandFont = 'Segoe UI';
+        edit.brandOpacity = 0.88;
+      }
       if (edit.bg === 'own') edit.bg = 'screen';
       if (!edit.bpm) edit.bpm = audio.bpm;
       if (Array.isArray(edit.line) && edit.line.length > 0) {
@@ -391,11 +398,7 @@ class PlaybackController {
       });
 
       if (strip && edit.follow && !edit.line) void this.findLine();
-      const uniqueFonts = new Set(edit.texts.map((t) => t.font).filter((f): f is string => Boolean(f)));
-      if (edit.brandFont) uniqueFonts.add(edit.brandFont);
-      if (uniqueFonts.size > 0) {
-        void Promise.all([...uniqueFonts].map((f) => ensureFontLoaded(f))).then(() => this.paint());
-      }
+      void this.loadFonts(edit).then(() => this.paint());
     } catch (e) {
       if (seq !== this.openSeq) return;
       useEditorStore.getState().setLoading(false);
@@ -405,6 +408,11 @@ class PlaybackController {
       await ipc('overlay-show', !prefs.full && prefs.showFrame);
       throw e;
     }
+  }
+
+  private async loadFonts(edit: EditState) {
+    const fonts = new Set([edit.brandFont, ...edit.texts.map((t) => t.font)].filter((f): f is string => Boolean(f)));
+    await Promise.all([...fonts].map((f) => ensureFontLoaded(f)));
   }
 
   async closeEditor(restartCapture: () => Promise<void>, refreshReels: () => Promise<void>) {
@@ -482,7 +490,8 @@ class PlaybackController {
     const { media, edit } = useEditorStore.getState();
     if (!media || !edit) return;
     const clamped = clamp(t, 0, media.duration);
-    media.video.currentTime = clamped;
+    // A hair past the start of the frame: exactly on the edge, the player may still show the frame before.
+    media.video.currentTime = Math.min(clamped + 0.0005, media.duration);
     if (media.own) {
       media.own.video.currentTime =
         (Math.max(0, clamped - edit.start) / edit.speed) % Math.max(0.1, media.own.video.duration || 1);
@@ -527,18 +536,16 @@ class PlaybackController {
     media.video.pause();
     media.own?.video.pause();
     useEditorStore.getState().setPlaying(false);
-    const step = (frames / (edit.fps || 60)) * (edit.speed || 1);
-    this.seek(clamp(media.video.currentTime + delta * step, 0, media.duration));
+    const fps = edit.fps || 60;
+    const frame = Math.floor(media.video.currentTime * fps + 0.02);
+    this.seek(clamp((frame + delta * frames) / fps, 0, media.duration));
   }
 
   setEdge(which: 'start' | 'end', rawT: number, exact = false, recordHistory = false) {
     const { media, edit } = useEditorStore.getState();
     if (!media || !edit) return;
-    let t = rawT;
-    if (!exact && edit.snap && edit.bpm) {
-      const beat = 60 / edit.bpm;
-      t = edit.phase + Math.round((t - edit.phase) / beat) * beat;
-    }
+    const fps = edit.fps || 60;
+    const t = exact ? rawT : edit.snap && edit.bpm ? nearestBeat(rawT, edit.bpm, edit.phase) : toFrame(rawT, fps);
     const min = Math.min(0.5, media.duration);
     if (which === 'start') {
       const start = clamp(t, 0, edit.end - min);
@@ -555,7 +562,7 @@ class PlaybackController {
         ? segs.map((s, i) => (i === segs.length - 1 ? { ...s, end: Math.max(end, s.start + 0.1) } : s))
         : undefined;
       useEditorStore.getState().patchEdit({ end, segments: nextSegs }, recordHistory);
-      this.seek(Math.max(edit.start, end - 0.03));
+      this.seek(Math.max(edit.start, end - 1 / fps));
     }
     this.scheduleSave();
   }
@@ -730,7 +737,9 @@ class PlaybackController {
     x.clearRect(0, 0, targetW, targetH);
 
     // Subtle center baseline in the waveform band
-    x.fillStyle = 'rgba(91, 224, 168, 0.2)';
+    const wave = token('--wave');
+    x.fillStyle = wave;
+    x.globalAlpha = 0.25;
     x.fillRect(0, Math.round(waveMid), targetW, Math.max(1, Math.round(dpr * 0.75)));
 
     const { samples, rate } = media.audio;
@@ -738,8 +747,7 @@ class PlaybackController {
     const span = Math.max(1e-4, tEnd - tStart);
     const samplesPerPx = (span * rate) / targetW;
 
-    // Mint/teal waveform (#5be0a8) — distinct from lime (#d4f94e) trim handles
-    x.fillStyle = '#5be0a8';
+    x.globalAlpha = 1;
     for (let i = 0; i < targetW; i++) {
       const s0 = Math.max(0, Math.floor((tStart + (i / targetW) * span) * rate));
       const s1 = Math.min(totalSamples, Math.max(s0 + 1, Math.floor(s0 + samplesPerPx)));
@@ -755,7 +763,7 @@ class PlaybackController {
     }
 
     // Scene cut markers
-    x.fillStyle = '#ffc53d';
+    x.fillStyle = token('--warn');
     const cutW = Math.max(2, Math.round(2 * dpr));
     for (const q of media.cuts?.slice(1) ?? []) {
       if (q.t < tStart || q.t > tEnd) continue;
@@ -905,6 +913,7 @@ class PlaybackController {
 
     try {
       await this.saveEditNow();
+      await this.loadFonts(edit); // or the reel would show a stand-in font
       await ipc('set-export-dir', options?.saveDir || null);
       if (options?.saveCoverToo && this.canvas) {
         const coverBlob = await new Promise<Blob | null>((ok) => this.canvas?.toBlob(ok, 'image/png'));

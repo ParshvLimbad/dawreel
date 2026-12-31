@@ -109,7 +109,8 @@ export function EditorView() {
         playback.setWindow(0, st.media.duration, true);
         return;
       }
-      if (e.key === 'Escape' && st.selectedTextIdx >= 0) {
+      // Escape that closed a menu or a window has done its job.
+      if (e.key === 'Escape' && !e.defaultPrevented && st.selectedTextIdx >= 0) {
         st.setSelectedText(-1);
         return;
       }
@@ -237,9 +238,9 @@ export function EditorView() {
   }
 
   return (
-    <main className={styles.editor}>
+    <main className={styles.editor} data-motion="view">
       {status && (
-        <div className={styles.statusBar} role="status">
+        <div className={styles.statusBar} data-motion="open" role="status">
           <span className="grow" style={{ overflowWrap: 'anywhere' }}>{status}</span>
           {statusAction && (
             <>
@@ -285,7 +286,7 @@ export function EditorView() {
         </div>
         <section className={styles.controls}>
           <div className={styles.scroll}>
-            <div className={styles.scrollInner}>
+            <div className={styles.scrollInner} data-motion-list>
               <SoundSection />
               <PictureSection />
               <TextSection />

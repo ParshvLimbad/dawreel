@@ -43,8 +43,8 @@
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background:
-    linear-gradient(135deg, rgba(212, 249, 78, 0.08), transparent 55%),
-    var(--bg);
+    linear-gradient(135deg, rgba(140, 255, 0, 0.08), transparent 55%),
+    #0a0a0a;
   overflow: hidden;
 }
 .brandPreview span {
@@ -88,13 +88,13 @@
   padding: var(--s4) var(--s3);
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-card);
 }
 
 .appBadge {
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  border-radius: var(--r-card);
   background: var(--key);
   color: var(--on-key);
   display: flex;
@@ -159,7 +159,7 @@
   padding: var(--s2) var(--s3);
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-card);
 }
 
 .updateStatus {

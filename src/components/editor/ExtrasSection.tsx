@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import { DEFAULT_WAVE_OPTS, WAVE_PALETTES } from '../../engine/draw';
+import { ColorField } from '../ui/ColorField';
 import { playback } from '../../engine/playback';
 import { useEditorStore } from '../../store/useEditorStore';
 import type { WaveOptions, WavePosition, WaveStyle } from '../../types/project';
@@ -65,12 +66,11 @@ export function ExtrasSection() {
         <Tooltip label="Accent color for overlays">
           <label className="check">
             Color
-            <input
-              type="color"
-              aria-label="Accent color"
+            <ColorField
+              label="Accent color"
               disabled={busy}
               value={edit.accent}
-              onChange={(e) => update({ accent: e.target.value })}
+              onChange={(hex) => update({ accent: hex })}
             />
           </label>
         </Tooltip>
